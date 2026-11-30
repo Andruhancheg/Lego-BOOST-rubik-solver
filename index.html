@@ -1,10 +1,10 @@
-<!-- LEGO Boost Rubik's Cube Solver v0.24 -->
+<!-- LEGO Boost Rubik's Cube Solver v0.25 -->
 <!DOCTYPE html>
 <html lang="ru">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>LEGO Boost Rubik's Cube Solver v0.24</title>
+  <title>LEGO Boost Rubik's Cube Solver v0.25</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     body {
@@ -109,8 +109,8 @@
   <!-- ВЕРХНЯЯ ПАНЕЛЬ -->
   <header class="sticky top-0 z-30 bg-slate-950/95 backdrop-blur border-b border-slate-800 px-3 pt-1.5 pb-2.5">
     <div class="flex items-center justify-between text-[11px] font-mono text-slate-400 mb-1.5 px-1">
-      <span id="appVersion" class="text-sky-400 font-bold">v0.24</span>
-      <span id="jsStatus" class="text-emerald-400">SYSTEM: READY (L/R AXIS SYNCED)</span>
+      <span id="appVersion" class="text-sky-400 font-bold">v0.25</span>
+      <span id="jsStatus" class="text-emerald-400">SYSTEM: READY (EXACT 3D FACELET MAPPING)</span>
     </div>
 
     <div class="flex items-center justify-between gap-2">
@@ -163,7 +163,7 @@
       <div class="flex items-center justify-between">
         <div>
           <h2 class="text-sm font-bold uppercase tracking-wider text-slate-200">1. Камера сканирования</h2>
-          <p class="text-[10px] text-sky-400">HSV-анализ + точная 3D-ориентация матрицы</p>
+          <p class="text-[10px] text-sky-400">HSV-анализ + попиксельная 3D-проекция на развертку</p>
         </div>
         <div class="flex items-center gap-2">
           <label class="flex items-center gap-1 text-[11px] text-slate-400 cursor-pointer">
@@ -588,53 +588,64 @@
         };
       }
 
-      // 3D-трекер ориентации кубика в процессе сканирования
-      function createInitialScanPose() {
+      // Точная поклеточная 3D-карта кубика (54 индекса: грань + индекс 0..8).
+      // При каждом физическом движении пересчитывает, какой именно стикер [face, idx]
+      // оказался в каждой из 9 ячеек верхней грани U под камерой!
+      function createInitialCellMap() {
+        const m = {};
+        for (const f of ["U", "D", "F", "B", "R", "L"]) {
+          m[f] = Array.from({ length: 9 }, (_, i) => ({ face: f, idx: i }));
+        }
+        return m;
+      }
+
+      function rot90CWArr(a) {
+        return [a[6], a[3], a[0], a[7], a[4], a[1], a[8], a[5], a[2]];
+      }
+      function rot90CCWArr(a) {
+        return [a[2], a[5], a[8], a[1], a[4], a[7], a[0], a[3], a[6]];
+      }
+      function rot180Arr(a) {
+        return [a[8], a[7], a[6], a[5], a[4], a[3], a[2], a[1], a[0]];
+      }
+
+      // Толкатель (flipA): F -> U, U -> B (180°), B -> D (180°), D -> F, R -> R (+90°), L -> L (-90°)
+      function mapFlipA(m) {
         return {
-          U: { face: "U", cw: 0 },
-          D: { face: "D", cw: 0 },
-          F: { face: "F", cw: 0 },
-          B: { face: "B", cw: 0 },
-          R: { face: "R", cw: 0 },
-          L: { face: "L", cw: 0 }
+          U: m.F.slice(),
+          B: rot180Arr(m.U),
+          D: rot180Arr(m.B),
+          F: m.D.slice(),
+          R: rot90CWArr(m.R),
+          L: rot90CCWArr(m.L)
         };
       }
 
-      // Толкатель (flipA): F -> U, U -> B (cw+2), B -> D (cw+2), D -> F, R -> R (cw+1), L -> L (cw+3)
-      function poseFlipA(p) {
+      // Поворот платформы, подводящий R на место F (rotatePlatformC(-1)):
+      // вид сверху — весь куб поворачивается против часовой стрелки:
+      // R -> F, B -> R, L -> B, F -> L, U поворачивается против часовой (-90°), D по часовой (+90°)
+      function mapMoveRtoF(m) {
         return {
-          U: { face: p.F.face, cw: p.F.cw },
-          B: { face: p.U.face, cw: (p.U.cw + 2) % 4 },
-          D: { face: p.B.face, cw: (p.B.cw + 2) % 4 },
-          F: { face: p.D.face, cw: p.D.cw },
-          R: { face: p.R.face, cw: (p.R.cw + 1) % 4 },
-          L: { face: p.L.face, cw: (p.L.cw + 3) % 4 }
+          U: rot90CCWArr(m.U),
+          D: rot90CWArr(m.D),
+          F: m.R.slice(),
+          R: m.B.slice(),
+          B: m.L.slice(),
+          L: m.F.slice()
         };
       }
 
-      // Поворот платформы так, что R встает на место F (физически rotatePlatformC(-1) при invC=true):
-      // F -> L, R -> F, B -> R, L -> B; верхняя грань U поворачивается по часовой (cw + 1)
-      function poseMoveRtoF(p) {
+      // Поворот платформы, подводящий L на место F (rotatePlatformC(1)):
+      // вид сверху — весь куб поворачивается по часовой стрелке:
+      // L -> F, F -> R, R -> B, B -> L, U поворачивается по часовой (+90°), D против часовой (-90°)
+      function mapMoveLtoF(m) {
         return {
-          U: { face: p.U.face, cw: (p.U.cw + 1) % 4 },
-          D: { face: p.D.face, cw: (p.D.cw + 3) % 4 },
-          F: { face: p.R.face, cw: p.R.cw },
-          R: { face: p.B.face, cw: p.B.cw },
-          B: { face: p.L.face, cw: p.L.cw },
-          L: { face: p.F.face, cw: p.F.cw }
-        };
-      }
-
-      // Поворот платформы в обратную сторону, когда L встает на место F (физически rotatePlatformC(1) при invC=true):
-      // F -> R, L -> F, B -> L, R -> B; верхняя грань U поворачивается против часовой (cw + 3)
-      function poseMoveLtoF(p) {
-        return {
-          U: { face: p.U.face, cw: (p.U.cw + 3) % 4 },
-          D: { face: p.D.face, cw: (p.D.cw + 1) % 4 },
-          F: { face: p.L.face, cw: p.L.cw },
-          L: { face: p.B.face, cw: p.B.cw },
-          B: { face: p.R.face, cw: p.R.cw },
-          R: { face: p.F.face, cw: p.F.cw }
+          U: rot90CWArr(m.U),
+          D: rot90CCWArr(m.D),
+          F: m.L.slice(),
+          R: m.F.slice(),
+          B: m.R.slice(),
+          L: m.B.slice()
         };
       }
 
@@ -659,7 +670,7 @@
         scanningStepBusy: false,
         lastScanClickTs: 0,
         scanIndex: 0,
-        scanPose: createInitialScanPose(),
+        cellMap: createInitialCellMap(),
         scannedFaces: { U: false, L: false, F: false, R: false, B: false, D: false },
         isPaused: false,
         mediaStream: null,
@@ -683,7 +694,7 @@
       };
 
       try {
-        const saved = localStorage.getItem("lego_rubik_cfg_v024");
+        const saved = localStorage.getItem("lego_rubik_cfg_v025");
         if (saved) Object.assign(state.config, JSON.parse(saved));
       } catch (e) {}
 
@@ -691,7 +702,7 @@
 
       function saveConfig() {
         try {
-          localStorage.setItem("lego_rubik_cfg_v024", JSON.stringify(state.config));
+          localStorage.setItem("lego_rubik_cfg_v025", JSON.stringify(state.config));
         } catch (e) {}
       }
 
@@ -1223,19 +1234,6 @@
         state.liveTimer = setInterval(() => {
           captureFreshFrameGrid();
         }, 250);
-      }
-
-      function commitFaceColors(faceKey, colorsArr, rawRgbArr) {
-        if (!state.cubeNet[faceKey]) return;
-        const frozenColors = Array.from({ length: 9 }, (_, i) => {
-          const val = colorsArr && colorsArr[i];
-          return COLORS[val] ? val : "X";
-        });
-        state.cubeNet[faceKey] = frozenColors;
-        state.scannedFaces[faceKey] = true;
-        if (Array.isArray(rawRgbArr) && rawRgbArr.length === 9) {
-          state.rawCapturedRgb[faceKey] = rawRgbArr.map((c) => (Array.isArray(c) ? c.slice() : [128, 128, 128]));
-        }
       }
 
       // --- МОДЕЛЬ КУБИКА И ДВУХФАЗНЫЙ РЕШАТЕЛЬ КОЦЕМБЫ (KOCIEMBA TWO-PHASE) ---
@@ -1905,9 +1903,7 @@
       };
 
       // КНОПКА «ПЛЭЙ / ШАГ»: 3D-маршрут обхода всех 6 уникальных граней (U -> F -> R -> B -> L -> D)
-      // Учтено фактическое направление вращения платформы:
-      // rotatePlatformC(-1) ставит правую грань (R) на место фронта (F)
-      // rotatePlatformC(1) ставит левую грань (L) на место фронта (F)
+      // Использует поклеточную 3D-карту state.cellMap для точного отслеживания положения каждого стикера
       window.playScanStep = async function () {
         const now = performance.now();
         if (now - state.lastScanClickTs < 1000) return;
@@ -1932,40 +1928,40 @@
             logMsg(`Переворот кубика: [${currentFace}] → [${nextFace}] (${nextIdx + 1}/6)`);
 
             let guard = 0;
-            while (state.scanPose.U.face !== nextFace && guard < 4) {
+            while (state.cellMap.U[4].face !== nextFace && guard < 4) {
               guard++;
-              if (state.scanPose.F.face === nextFace) {
+              if (state.cellMap.F[4].face === nextFace) {
                 await window.flipCubeCycle();
                 if (state.emergencyStop) return;
-                state.scanPose = poseFlipA(state.scanPose);
-              } else if (state.scanPose.R.face === nextFace) {
+                state.cellMap = mapFlipA(state.cellMap);
+              } else if (state.cellMap.R[4].face === nextFace) {
                 await window.rotatePlatformC(-1);
                 if (state.emergencyStop) return;
-                state.scanPose = poseMoveRtoF(state.scanPose);
+                state.cellMap = mapMoveRtoF(state.cellMap);
                 await sleep(140);
                 await window.flipCubeCycle();
                 if (state.emergencyStop) return;
-                state.scanPose = poseFlipA(state.scanPose);
-              } else if (state.scanPose.L.face === nextFace) {
+                state.cellMap = mapFlipA(state.cellMap);
+              } else if (state.cellMap.L[4].face === nextFace) {
                 await window.rotatePlatformC(1);
                 if (state.emergencyStop) return;
-                state.scanPose = poseMoveLtoF(state.scanPose);
+                state.cellMap = mapMoveLtoF(state.cellMap);
                 await sleep(140);
                 await window.flipCubeCycle();
                 if (state.emergencyStop) return;
-                state.scanPose = poseFlipA(state.scanPose);
-              } else if (state.scanPose.B.face === nextFace) {
+                state.cellMap = mapFlipA(state.cellMap);
+              } else if (state.cellMap.B[4].face === nextFace) {
                 await window.rotatePlatformC(2);
                 if (state.emergencyStop) return;
-                state.scanPose = poseMoveRtoF(poseMoveRtoF(state.scanPose));
+                state.cellMap = mapMoveRtoF(mapMoveRtoF(state.cellMap));
                 await sleep(140);
                 await window.flipCubeCycle();
                 if (state.emergencyStop) return;
-                state.scanPose = poseFlipA(state.scanPose);
-              } else if (state.scanPose.D.face === nextFace) {
+                state.cellMap = mapFlipA(state.cellMap);
+              } else if (state.cellMap.D[4].face === nextFace) {
                 await window.flipCubeCycle();
                 if (state.emergencyStop) return;
-                state.scanPose = poseFlipA(state.scanPose);
+                state.cellMap = mapFlipA(state.cellMap);
                 await sleep(140);
               }
             }
@@ -1975,9 +1971,8 @@
             state.activeFace = nextFace;
             renderAllCubeViews();
 
-            const totalCw = (state.scanPose.U.cw + (state.config.camRotOffset || 0)) % 4;
             setScanStatusText(
-              `Грань ${nextIdx + 1}/6 [${nextFace}] под камерой (поворот ${totalCw * 90}°). Нажмите «Считать в грань [${nextFace}]».`,
+              `Грань ${nextIdx + 1}/6 [${nextFace}] под камерой. Нажмите «Считать в грань [${nextFace}]».`,
               "info"
             );
           } else {
@@ -1999,6 +1994,7 @@
         }
       };
 
+      // Записывает считанные 9 ячеек с камеры напрямую по их точным 3D-координатам [face, idx]
       window.captureCurrentFace = function () {
         if (state.scanningStepBusy) return;
         const targetFace = state.activeFace;
@@ -2009,14 +2005,30 @@
           return;
         }
 
-        const baseCw = (state.scanPose.U && state.scanPose.U.face === targetFace) ? state.scanPose.U.cw : 0;
-        const cwOffset = (baseCw + (state.config.camRotOffset || 0)) % 4;
-        const orientedColors = rotateGridCW(snap.colors, cwOffset);
-        const orientedRaw = rotateGridCW(snap.rawRgb, cwOffset);
+        const camOffset = state.config.camRotOffset || 0;
+        const camColors = rotateGridCW(snap.colors, camOffset);
+        const camRaw = rotateGridCW(snap.rawRgb, camOffset);
 
-        commitFaceColors(targetFace, orientedColors, orientedRaw);
+        const topSlots = state.cellMap.U;
+        if (topSlots && topSlots[4].face === targetFace) {
+          const mappedColors = Array(9).fill("X");
+          const mappedRaw = Array(9).fill(null);
+          for (let camIdx = 0; camIdx < 9; camIdx++) {
+            const origIdx = topSlots[camIdx].idx;
+            mappedColors[origIdx] = camColors[camIdx];
+            mappedRaw[origIdx] = camRaw[camIdx].slice();
+          }
+          state.cubeNet[targetFace] = mappedColors;
+          state.rawCapturedRgb[targetFace] = mappedRaw;
+          state.scannedFaces[targetFace] = true;
+        } else {
+          state.cubeNet[targetFace] = camColors.slice();
+          state.rawCapturedRgb[targetFace] = camRaw.map(c => c.slice());
+          state.scannedFaces[targetFace] = true;
+        }
+
         const rec = state.cubeNet[targetFace].join("");
-        logMsg(`Грань [${targetFace}] записана (доворот ${cwOffset * 90}°): ${rec}`);
+        logMsg(`Грань [${targetFace}] записана (3D-проекция): ${rec}`);
 
         const idx = SCAN_ORDER.indexOf(targetFace);
         if (idx !== -1 && idx < SCAN_ORDER.length - 1) {
@@ -2050,7 +2062,7 @@
         state.rawCapturedRgb = createFreshRawNet();
         state.scannedFaces = { U: true, L: true, F: true, R: true, B: true, D: true };
         state.scanIndex = 0;
-        state.scanPose = createInitialScanPose();
+        state.cellMap = createInitialCellMap();
         renderAllCubeViews();
         updatePlannedStepsFromCube();
         logMsg("Заполнена тестовая развертка и рассчитаны шаги сборки");
@@ -2062,7 +2074,7 @@
         state.scannedFaces = { U: false, L: false, F: false, R: false, B: false, D: false };
         state.activeFace = "U";
         state.scanIndex = 0;
-        state.scanPose = createInitialScanPose();
+        state.cellMap = createInitialCellMap();
         state.plannedSteps = [];
         setScanStatusText("Грань 1/6 [U] под камерой. Нажмите «Считать в грань [U]», затем «Плэй / Шаг» для переворота на [F].", "info");
         renderAllCubeViews();
@@ -2377,4 +2389,4 @@
   </script>
 </body>
 </html>
-<!-- LEGO Boost Rubik's Cube Solver v0.24 -->
+<!-- LEGO Boost Rubik's Cube Solver v0.25 -->
