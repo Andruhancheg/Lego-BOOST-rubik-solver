@@ -1,10 +1,10 @@
-<!-- LEGO Boost Rubik's Cube Solver v0.38 -->
+<!-- LEGO Boost Rubik's Cube Solver v0.39 -->
 <!DOCTYPE html>
 <html lang="ru">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>LEGO Boost Rubik's Cube Solver v0.38</title>
+  <title>LEGO Boost Rubik's Cube Solver v0.39</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     body {
@@ -163,8 +163,8 @@
   <!-- ВЕРХНЯЯ ПАНЕЛЬ -->
   <header class="sticky top-0 z-30 bg-slate-950/95 backdrop-blur border-b border-slate-800 px-3 pt-1.5 pb-2.5">
     <div class="flex items-center justify-between text-[11px] font-mono text-slate-400 mb-1.5 px-1">
-      <span id="appVersion" class="text-sky-400 font-bold">v0.38</span>
-      <span id="jsStatus" class="text-emerald-400">SYSTEM: READY (EXACT POST-D POSE KINEMATICS)</span>
+      <span id="appVersion" class="text-sky-400 font-bold">v0.39</span>
+      <span id="jsStatus" class="text-emerald-400">SYSTEM: READY (OPTIMAL KINEMATICS + C-AXIS FIX)</span>
     </div>
 
     <div class="flex items-center justify-between gap-2">
@@ -835,7 +835,7 @@
       };
 
       try {
-        const saved = localStorage.getItem("lego_rubik_cfg_v038");
+        const saved = localStorage.getItem("lego_rubik_cfg_v039");
         if (saved) Object.assign(state.config, JSON.parse(saved));
       } catch (e) {}
 
@@ -843,7 +843,7 @@
 
       function saveConfig() {
         try {
-          localStorage.setItem("lego_rubik_cfg_v038", JSON.stringify(state.config));
+          localStorage.setItem("lego_rubik_cfg_v039", JSON.stringify(state.config));
         } catch (e) {}
       }
 
@@ -1313,13 +1313,16 @@
       window.clampClawB = () => rotateMotorDegrees(PORTS.B, state.config.degB, state.config.spdB, state.config.invB);
       window.releaseClawB = () => rotateMotorDegrees(PORTS.B, -state.config.degB, state.config.spdB, state.config.invB);
 
+      // Поворот площадки C: +1 = вправо (+90°), -1 = влево (-90°), +2 = 180°
+      // При invC = true инвертируем quarterTurns для rotateMotorDegrees, чтобы +90° крутило вправо
       window.rotatePlatformC = async (quarterTurns) => {
         state.emergencyStop = false;
-        const baseDeg = quarterTurns * state.config.calib90C * state.config.gearC;
-        const backlash = quarterTurns >= 0 ? state.config.backlashC : -state.config.backlashC;
-        await rotateMotorDegrees(PORTS.C, baseDeg + backlash, state.config.spdC, state.config.invC);
+        const effectiveTurns = state.config.invC ? -quarterTurns : quarterTurns;
+        const baseDeg = effectiveTurns * state.config.calib90C * state.config.gearC;
+        const backlash = effectiveTurns >= 0 ? state.config.backlashC : -state.config.backlashC;
+        await rotateMotorDegrees(PORTS.C, baseDeg + backlash, state.config.spdC, false);
         if (state.config.backlashC > 0) {
-          await rotateMotorDegrees(PORTS.C, -backlash, Math.max(25, state.config.spdC - 15), state.config.invC);
+          await rotateMotorDegrees(PORTS.C, -backlash, Math.max(25, state.config.spdC - 15), false);
         }
       };
 
@@ -2077,8 +2080,8 @@
       }
 
       // Толкатель (переворот):
-      // было: снизу D, спереди F, справа R, слева L, сзади B, сверху U
-      // стало: снизу B, сзади U, сверху F, спереди D, справа R, слева L
+      // до толкателя: снизу D, спереди F, справа R, слева L, сзади B, сверху U
+      // после толкателя: снизу B, сзади U, сверху F, спереди D, справа R, слева L
       function simPushFlip(o) {
         return {
           D: o.B,
@@ -2102,17 +2105,17 @@
           B: "L"
         };
 
-        // Поворот платформы -90° (влево) подводит правую грань (R-слот) на фронт (F-слот)
-        function simMoveRtoF(o) {
-          return { U: o.U, D: o.D, F: o.R, R: o.B, B: o.L, L: o.F };
+        // Поворот платформы влево (-90°) подводит правую грань (R-слот) на тыл (B-слот)
+        function simTurnLeft90(o) {
+          return { U: o.U, D: o.D, B: o.R, L: o.B, F: o.L, R: o.F };
         }
-        // Поворот платформы +90° (вправо) подводит левую грань (L-слот) на фронт (F-слот)
-        function simMoveLtoF(o) {
-          return { U: o.U, D: o.D, F: o.L, L: o.B, B: o.R, R: o.F };
+        // Поворот платформы вправо (+90°) подводит левую грань (L-слот) на тыл (B-слот)
+        function simTurnRight90(o) {
+          return { U: o.U, D: o.D, B: o.L, R: o.B, F: o.R, L: o.F };
         }
 
         function findCurrentSlot(o, targetFace) {
-          for (const slot of ["D", "U", "F", "B", "R", "L"]) {
+          for (const slot of ["D", "B", "U", "F", "R", "L"]) {
             if (o[slot] === targetFace) return slot;
           }
           return "D";
@@ -2126,28 +2129,25 @@
 
           let slot = findCurrentSlot(ori, targetFace);
 
-          // 1. Если нужная грань на боковой стороне (R, L или F), подводим её на тыл/фронт для переворота толкателем
+          // 1. Подводим грань на тыл (B-слот) при разжатой клешне ровно одним поворотом платформы
           if (slot === "R") {
             actions.push({ type: "rotateC", turns: -1 });
-            descParts.push("поворот -90°");
-            ori = simMoveRtoF(ori);
+            descParts.push("поворот влево -90° (на тыл)");
+            ori = simTurnLeft90(ori);
             slot = findCurrentSlot(ori, targetFace);
           } else if (slot === "L") {
             actions.push({ type: "rotateC", turns: 1 });
-            descParts.push("поворот +90°");
-            ori = simMoveLtoF(ori);
+            descParts.push("поворот вправо +90° (на тыл)");
+            ori = simTurnRight90(ori);
             slot = findCurrentSlot(ori, targetFace);
           } else if (slot === "F") {
             actions.push({ type: "rotateC", turns: 2 });
-            descParts.push("поворот 180°");
-            ori = simMoveRtoF(simMoveRtoF(ori));
+            descParts.push("поворот 180° (на тыл)");
+            ori = simTurnRight90(simTurnRight90(ori));
             slot = findCurrentSlot(ori, targetFace);
           }
 
-          // 2. Переводим нужную грань на нижнюю площадку (D-слот) через цикл толкателя:
-          //    B -> 1 переворот (B уходит вниз в D)
-          //    U -> 2 переворота (U -> B -> D)
-          //    F -> уже переведена на B выше -> 1 переворот (B -> D)
+          // 2. Переводим нужную грань на нижнюю платформу (D-слот) циклом толкателя
           if (slot === "B") {
             actions.push({ type: "flipA" });
             descParts.push("толкнуть-вернуть");
@@ -2721,4 +2721,4 @@
   </script>
 </body>
 </html>
-<!-- LEGO Boost Rubik's Cube Solver v0.38 -->
+<!-- LEGO Boost Rubik's Cube Solver v0.39 -->
