@@ -1,10 +1,10 @@
-<!-- LEGO Boost Rubik's Cube Solver v0.31 -->
+<!-- LEGO Boost Rubik's Cube Solver v0.32 -->
 <!DOCTYPE html>
 <html lang="ru">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>LEGO Boost Rubik's Cube Solver v0.31</title>
+  <title>LEGO Boost Rubik's Cube Solver v0.32</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     body {
@@ -99,6 +99,60 @@
       border: 1px solid rgba(0, 0, 0, 0.4);
     }
 
+    /* 3D-визуализация кубика */
+    .cube3d-stage {
+      width: 100%;
+      height: 230px;
+      perspective: 720px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      touch-action: none;
+      user-select: none;
+      cursor: grab;
+    }
+    .cube3d-stage:active {
+      cursor: grabbing;
+    }
+    .cube3d-obj {
+      width: 132px;
+      height: 132px;
+      position: relative;
+      transform-style: preserve-3d;
+      transition: transform 0.05s linear;
+    }
+    .cube3d-face {
+      position: absolute;
+      width: 132px;
+      height: 132px;
+      background: #090d16;
+      border: 2px solid #1e293b;
+      border-radius: 8px;
+      padding: 5px;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      grid-template-rows: repeat(3, 1fr);
+      gap: 4px;
+      backface-visibility: visible;
+      box-shadow: inset 0 0 10px rgba(0, 0, 0, 0.65);
+    }
+    .cube3d-sticker {
+      border-radius: 4px;
+      border: 1px solid rgba(0, 0, 0, 0.55);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 9px;
+      font-weight: 800;
+      color: rgba(15, 23, 42, 0.78);
+    }
+    .c3d-F { transform: rotateY(0deg) translateZ(66px); }
+    .c3d-B { transform: rotateY(180deg) translateZ(66px); }
+    .c3d-R { transform: rotateY(90deg) translateZ(66px); }
+    .c3d-L { transform: rotateY(-90deg) translateZ(66px); }
+    .c3d-U { transform: rotateX(90deg) translateZ(66px); }
+    .c3d-D { transform: rotateX(-90deg) translateZ(66px); }
+
     .no-ptr {
       pointer-events: none;
     }
@@ -109,8 +163,8 @@
   <!-- ВЕРХНЯЯ ПАНЕЛЬ -->
   <header class="sticky top-0 z-30 bg-slate-950/95 backdrop-blur border-b border-slate-800 px-3 pt-1.5 pb-2.5">
     <div class="flex items-center justify-between text-[11px] font-mono text-slate-400 mb-1.5 px-1">
-      <span id="appVersion" class="text-sky-400 font-bold">v0.31</span>
-      <span id="jsStatus" class="text-emerald-400">SYSTEM: READY (SMART ORIENTATION + DIAGNOSTICS)</span>
+      <span id="appVersion" class="text-sky-400 font-bold">v0.32</span>
+      <span id="jsStatus" class="text-emerald-400">SYSTEM: READY (3D MODEL VIEWER + EDGE DIAGNOSTICS)</span>
     </div>
 
     <div class="flex items-center justify-between gap-2">
@@ -218,7 +272,7 @@
       </div>
     </section>
 
-    <!-- БЛОК 2: РАЗВЕРТКА ВСЕХ 6 ГРАНЕЙ КУБИКА НА ПЛОСКОСТИ -->
+    <!-- БЛОК 2: РАЗВЕРТКА ВСЕХ 6 ГРАНЕЙ КУБИКА НА ПЛОСКОСТИ + 3D-МОДЕЛЬ -->
     <section class="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 shadow-lg space-y-3">
       <div class="flex items-center justify-between gap-2">
         <h2 class="text-sm font-bold uppercase tracking-wider text-slate-200">2. Развертка граней (54)</h2>
@@ -237,7 +291,7 @@
 
       <!-- Статус пошагового сканирования всех 6 сторон -->
       <div id="scanSequenceStatus" class="bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-emerald-400 font-medium">
-        Загружена стартовая сетка (54/54). Можно сразу запускать сборку в разделе 4 или нажать «Очистить всё» для нового сканирования.
+        Загружена стартовая сетка (54/54). Можно вращать 3D-модель ниже или запускать сборку в разделе 4.
       </div>
 
       <!-- Схема развертки 4x3 -->
@@ -277,6 +331,37 @@
 
         <div id="activeFaceEditor" class="grid grid-cols-3 gap-1.5 max-w-[150px] mx-auto py-1"></div>
         <div id="colorCounters" class="flex justify-between text-[11px] font-mono pt-1 border-t border-slate-800"></div>
+      </div>
+
+      <!-- ИНТЕРАКТИВНАЯ 3D-ВИЗУАЛИЗАЦИЯ ПРЕДСТАВЛЕНИЯ КУБИКА В ПРОГРАММЕ -->
+      <div class="bg-slate-950 rounded-xl p-3 border border-slate-800 space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <div>
+            <h3 class="text-xs font-bold uppercase tracking-wider text-sky-300">3D-модель кубика в программе</h3>
+            <p id="cube3dRotSummary" class="text-[10px] font-mono text-slate-400">Потяните мышью или пальцем для вращения 3D-куба</p>
+          </div>
+          <div class="flex items-center gap-1 shrink-0">
+            <button type="button" onclick="window.setCube3dView(-26, -34)"
+              class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[10px] text-slate-200 border border-slate-700 cursor-pointer">
+              U-F-R
+            </button>
+            <button type="button" onclick="window.setCube3dView(24, 145)"
+              class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[10px] text-slate-200 border border-slate-700 cursor-pointer">
+              D-B-L
+            </button>
+          </div>
+        </div>
+
+        <div id="cube3dStage" class="cube3d-stage bg-slate-900/70 rounded-xl border border-slate-800/80 overflow-hidden">
+          <div id="cube3dObject" class="cube3d-obj" style="transform: rotateX(-26deg) rotateY(-34deg);">
+            <div class="cube3d-face c3d-U" id="c3dFace_U"></div>
+            <div class="cube3d-face c3d-D" id="c3dFace_D"></div>
+            <div class="cube3d-face c3d-F" id="c3dFace_F"></div>
+            <div class="cube3d-face c3d-B" id="c3dFace_B"></div>
+            <div class="cube3d-face c3d-R" id="c3dFace_R"></div>
+            <div class="cube3d-face c3d-L" id="c3dFace_L"></div>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -579,10 +664,12 @@
         D: 0
       };
 
-      // Эталонная стартовая раскладка сетки (каждая грань в виде сверху при сканировании, 54/54 валидный куб)
+      // Стартовая раскладка сетки:
+      // на стороне L верхний правый цвет (индекс 2) = O (оранжевый), нижний правый (индекс 8) = W (белый),
+      // на стороне R нижний правый (индекс 8) = R (красный)
       const INITIAL_PRESET_NET = {
         U: ["B", "Y", "B", "W", "W", "R", "B", "W", "G"],
-        L: ["O", "G", "W", "Y", "G", "B", "G", "R", "O"],
+        L: ["O", "G", "O", "Y", "G", "B", "G", "R", "W"],
         F: ["R", "O", "O", "B", "R", "G", "W", "W", "R"],
         R: ["Y", "Y", "Y", "R", "B", "Y", "W", "G", "R"],
         B: ["G", "O", "Y", "B", "O", "O", "W", "W", "Y"],
@@ -719,6 +806,7 @@
         clawCalib: { openPos: null, closedPos: null, calibrated: false },
         plannedSteps: [],
         cubeNet: createPresetNet(),
+        view3d: { rotX: -26, rotY: -34, dragging: false, lastX: 0, lastY: 0 },
         config: {
           invA: true, degA: 85, spdA: 85,
           invB: true, degB: 85, spdB: 25,
@@ -728,7 +816,7 @@
       };
 
       try {
-        const saved = localStorage.getItem("lego_rubik_cfg_v031");
+        const saved = localStorage.getItem("lego_rubik_cfg_v032");
         if (saved) Object.assign(state.config, JSON.parse(saved));
       } catch (e) {}
 
@@ -736,7 +824,7 @@
 
       function saveConfig() {
         try {
-          localStorage.setItem("lego_rubik_cfg_v031", JSON.stringify(state.config));
+          localStorage.setItem("lego_rubik_cfg_v032", JSON.stringify(state.config));
         } catch (e) {}
       }
 
@@ -771,6 +859,65 @@
         const lbl = $("btnScanPlayStepLabel");
         if (btn) btn.disabled = !!locked;
         if (lbl) lbl.textContent = locked ? "Переворот..." : "Плэй / Шаг";
+      }
+
+      // --- 3D-ВИЗУАЛИЗАЦИЯ КУБИКА (ИНТЕРАКТИВНОЕ ВРАЩЕНИЕ) ---
+      window.setCube3dView = function (rx, ry) {
+        state.view3d.rotX = rx;
+        state.view3d.rotY = ry;
+        const obj = $("cube3dObject");
+        if (obj) obj.style.transform = `rotateX(${rx}deg) rotateY(${ry}deg)`;
+      };
+
+      function initCube3dDrag() {
+        const stage = $("cube3dStage");
+        if (!stage) return;
+
+        const onDown = (x, y) => {
+          state.view3d.dragging = true;
+          state.view3d.lastX = x;
+          state.view3d.lastY = y;
+        };
+        const onMove = (x, y) => {
+          if (!state.view3d.dragging) return;
+          const dx = x - state.view3d.lastX;
+          const dy = y - state.view3d.lastY;
+          state.view3d.lastX = x;
+          state.view3d.lastY = y;
+          state.view3d.rotY += dx * 0.65;
+          state.view3d.rotX = Math.max(-85, Math.min(85, state.view3d.rotX - dy * 0.65));
+          window.setCube3dView(state.view3d.rotX, state.view3d.rotY);
+        };
+        const onUp = () => {
+          state.view3d.dragging = false;
+        };
+
+        stage.addEventListener("pointerdown", (e) => {
+          stage.setPointerCapture(e.pointerId);
+          onDown(e.clientX, e.clientY);
+        });
+        stage.addEventListener("pointermove", (e) => onMove(e.clientX, e.clientY));
+        stage.addEventListener("pointerup", onUp);
+        stage.addEventListener("pointercancel", onUp);
+      }
+
+      function renderCube3d(displayNet, rotInfoText) {
+        const summary = $("cube3dRotSummary");
+        if (summary && rotInfoText) summary.textContent = rotInfoText;
+
+        for (const f of ["U", "D", "F", "B", "R", "L"]) {
+          const faceEl = $("c3dFace_" + f);
+          if (!faceEl) continue;
+          const arr = displayNet[f] || Array(9).fill("X");
+          faceEl.innerHTML = "";
+          arr.forEach((c, idx) => {
+            const cell = document.createElement("div");
+            cell.className = "cube3d-sticker";
+            cell.style.backgroundColor = (COLORS[c] || COLORS.X).hex;
+            if (idx === 4) cell.textContent = f;
+            faceEl.appendChild(cell);
+          });
+        }
       }
 
       // --- КОНВЕРТАЦИЯ RGB -> HSV И УСТОЙЧИВАЯ КЛАССИФИКАЦИЯ ---
@@ -1366,6 +1513,7 @@
         [["B", 5], ["L", 3]], // BL
         [["B", 3], ["R", 5]]  // BR
       ];
+      const EDGE_NAMES = ["UR", "UF", "UL", "UB", "DR", "DF", "DL", "DB", "FR", "FL", "BL", "BR"];
 
       function formatCellPos(idx) {
         const r = Math.floor(idx / 3) + 1;
@@ -1395,7 +1543,7 @@
           if (ori === -1) {
             errCount++;
             if (!firstError) {
-              const locs = triplet.map(([f, idx]) => `${f}(${formatCellPos(idx)})=${rawCols[triplet.indexOf(triplet.find(x => x[0] === f && x[1] === idx))]}`).join(", ");
+              const locs = triplet.map(([f, idx], k) => `${f}(${formatCellPos(idx)})=${rawCols[k]}`).join(", ");
               firstError = `Угол ${i + 1}: нет цвета верха/низа (${locs})`;
             }
             continue;
@@ -1422,6 +1570,7 @@
 
         const ep = Array(12).fill(-1);
         const eo = Array(12).fill(0);
+        const seenEdges = new Map();
         for (let i = 0; i < 12; i++) {
           const pair = EDGE_FACELETS[i];
           const cols = pair.map(([f, idx]) => colToFace[net[f][idx]]);
@@ -1435,9 +1584,18 @@
           if (found === -1) {
             errCount++;
             if (!firstError) {
-              firstError = `Невозможное ребро (${rawCols.join("-")}) в позиции ${pair.map(([f]) => f).join("-")}`;
+              firstError = `Невозможное ребро (${rawCols.join("-")}) в позиции ${EDGE_NAMES[i]}`;
             }
             continue;
+          }
+          if (seenEdges.has(found)) {
+            errCount++;
+            if (!firstError) {
+              const prevIdx = seenEdges.get(found);
+              firstError = `Дублируется ребро ${EDGE_NAMES[found]} (${rawCols.join("-")}): в слотах ${EDGE_NAMES[prevIdx]} и ${EDGE_NAMES[i]}`;
+            }
+          } else {
+            seenEdges.set(found, i);
           }
           ep[i] = found;
           eo[i] = ori;
@@ -1464,17 +1622,20 @@
         return { cp, co, ep, eo, errCount: 0 };
       }
 
-      // Находит единственно физически валидную ориентацию граней (F, R, B, L, D) из top-view
-      // в каноническую крестовую развертку Kociemba (U зафиксирована в 0°).
-      // Если в скане есть ошибка 1-2 наклеек, возвращает диагностику для наиболее согласованного поворота.
       function resolveCanonicalNetAndCubie(rawTopViewNet) {
         const directRes = parseCanonicalNetToCubie(rawTopViewNet);
         if (!directRes.error) {
-          return { canonNet: cloneNet(rawTopViewNet), cubie: directRes };
+          return {
+            canonNet: cloneNet(rawTopViewNet),
+            cubie: directRes,
+            rots: { F: 0, R: 0, B: 0, L: 0, D: 0 }
+          };
         }
 
         let bestErrCount = Infinity;
         let bestErrorMsg = directRes.error;
+        let bestCand = cloneNet(rawTopViewNet);
+        let bestRots = { F: 0, R: 0, B: 0, L: 0, D: 0 };
 
         for (let fRot = 0; fRot < 4; fRot++) {
           const fArr = rotateGridCW(rawTopViewNet.F, fRot);
@@ -1495,18 +1656,24 @@
                   };
                   const res = parseCanonicalNetToCubie(cand);
                   if (!res.error) {
-                    return { canonNet: cand, cubie: res };
+                    return {
+                      canonNet: cand,
+                      cubie: res,
+                      rots: { F: fRot, R: rRot, B: bRot, L: lRot, D: dRot }
+                    };
                   }
                   if (res.errCount < bestErrCount) {
                     bestErrCount = res.errCount;
                     bestErrorMsg = res.error;
+                    bestCand = cand;
+                    bestRots = { F: fRot, R: rRot, B: bRot, L: lRot, D: dRot };
                   }
                 }
               }
             }
           }
         }
-        return { error: bestErrorMsg };
+        return { error: bestErrorMsg, bestCand, bestRots };
       }
 
       function netToCubie(rawNet) {
@@ -2168,10 +2335,10 @@
         state.scanIndex = 5;
         state.activeFace = "D";
         state.cellMap = createPostScanCellMap();
-        setScanStatusText("Загружена стартовая сетка (54/54). Можно сразу запускать сборку в разделе 4.", "done");
+        setScanStatusText("Загружена стартовая сетка (54/54). Вращайте 3D-модель ниже для проверки стыков.", "done");
         renderAllCubeViews();
         updatePlannedStepsFromCube();
-        logMsg("Загружена стартовая раскладка сетки (54/54) и рассчитан план сборки");
+        logMsg("Загружена стартовая раскладка сетки (54/54)");
       };
 
       window.clearCubeNet = function () {
@@ -2251,6 +2418,22 @@
           const report = getValidationReport(state.cubeNet);
           valBadge.textContent = report.valid ? "Готово (54/54)" : `${filled}/54`;
           valBadge.className = report.valid ? "text-[11px] font-mono text-emerald-400" : "text-[11px] font-mono text-amber-400";
+        }
+
+        // Обновляем 3D-модель кубика: показываем каноническое представление программы
+        if (filled === 54 && COLOR_CYCLE.every(k => counts[k] === 9)) {
+          const resolved = resolveCanonicalNetAndCubie(state.cubeNet);
+          if (!resolved.error) {
+            const r = resolved.rots;
+            const info = `Проекция граней: F:${r.F * 90}° R:${r.R * 90}° B:${r.B * 90}° L:${r.L * 90}° D:${r.D * 90}° (OK)`;
+            renderCube3d(resolved.canonNet, info);
+          } else {
+            const r = resolved.bestRots || { F: 0, R: 0, B: 0, L: 0, D: 0 };
+            const info = `Лучшая проекция: F:${r.F * 90}° R:${r.R * 90}° B:${r.B * 90}° L:${r.L * 90}° D:${r.D * 90}°`;
+            renderCube3d(resolved.bestCand || state.cubeNet, info);
+          }
+        } else {
+          renderCube3d(state.cubeNet, "Потяните мышью или пальцем для вращения 3D-куба");
         }
       }
 
@@ -2487,6 +2670,7 @@
         });
       });
 
+      initCube3dDrag();
       syncSettingsUI();
       renderAllCubeViews();
       updatePlannedStepsFromCube();
@@ -2495,4 +2679,4 @@
   </script>
 </body>
 </html>
-<!-- LEGO Boost Rubik's Cube Solver v0.31 -->
+<!-- LEGO Boost Rubik's Cube Solver v0.32 -->
