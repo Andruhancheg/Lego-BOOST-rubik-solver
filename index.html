@@ -1,10 +1,10 @@
-<!-- LEGO Boost Rubik's Cube Solver v0.30 -->
+<!-- LEGO Boost Rubik's Cube Solver v0.31 -->
 <!DOCTYPE html>
 <html lang="ru">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>LEGO Boost Rubik's Cube Solver v0.30</title>
+  <title>LEGO Boost Rubik's Cube Solver v0.31</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     body {
@@ -109,8 +109,8 @@
   <!-- ВЕРХНЯЯ ПАНЕЛЬ -->
   <header class="sticky top-0 z-30 bg-slate-950/95 backdrop-blur border-b border-slate-800 px-3 pt-1.5 pb-2.5">
     <div class="flex items-center justify-between text-[11px] font-mono text-slate-400 mb-1.5 px-1">
-      <span id="appVersion" class="text-sky-400 font-bold">v0.30</span>
-      <span id="jsStatus" class="text-emerald-400">SYSTEM: READY (AUTO-ORIENTATION SOLVER)</span>
+      <span id="appVersion" class="text-sky-400 font-bold">v0.31</span>
+      <span id="jsStatus" class="text-emerald-400">SYSTEM: READY (SMART ORIENTATION + DIAGNOSTICS)</span>
     </div>
 
     <div class="flex items-center justify-between gap-2">
@@ -570,7 +570,6 @@
         D: "D (Низ / Платформа)"
       };
 
-      // Все 6 граней записываются и отображаются в прямом виде сверху (без автоповоротов)
       const FACE_SCAN_ROT_CW = {
         U: 0,
         F: 0,
@@ -580,10 +579,10 @@
         D: 0
       };
 
-      // Эталонная стартовая раскладка сетки (правый нижний элемент R исправлен на R)
+      // Эталонная стартовая раскладка сетки (каждая грань в виде сверху при сканировании, 54/54 валидный куб)
       const INITIAL_PRESET_NET = {
         U: ["B", "Y", "B", "W", "W", "R", "B", "W", "G"],
-        L: ["O", "G", "O", "Y", "G", "B", "G", "R", "W"],
+        L: ["O", "G", "W", "Y", "G", "B", "G", "R", "O"],
         F: ["R", "O", "O", "B", "R", "G", "W", "W", "R"],
         R: ["Y", "Y", "Y", "R", "B", "Y", "W", "G", "R"],
         B: ["G", "O", "Y", "B", "O", "O", "W", "W", "Y"],
@@ -729,7 +728,7 @@
       };
 
       try {
-        const saved = localStorage.getItem("lego_rubik_cfg_v030");
+        const saved = localStorage.getItem("lego_rubik_cfg_v031");
         if (saved) Object.assign(state.config, JSON.parse(saved));
       } catch (e) {}
 
@@ -737,7 +736,7 @@
 
       function saveConfig() {
         try {
-          localStorage.setItem("lego_rubik_cfg_v030", JSON.stringify(state.config));
+          localStorage.setItem("lego_rubik_cfg_v031", JSON.stringify(state.config));
         } catch (e) {}
       }
 
@@ -1368,6 +1367,12 @@
         [["B", 3], ["R", 5]]  // BR
       ];
 
+      function formatCellPos(idx) {
+        const r = Math.floor(idx / 3) + 1;
+        const c = (idx % 3) + 1;
+        return `ряд ${r}, кол. ${c}`;
+      }
+
       function parseCanonicalNetToCubie(net) {
         const colToFace = {};
         for (const f of ["U", "R", "F", "D", "L", "B"]) colToFace[net[f][4]] = f;
@@ -1376,13 +1381,25 @@
 
         const cp = Array(8).fill(-1);
         const co = Array(8).fill(0);
+        let errCount = 0;
+        let firstError = null;
+
         for (let i = 0; i < 8; i++) {
-          const cols = CORNER_FACELETS[i].map(([f, idx]) => colToFace[net[f][idx]]);
+          const triplet = CORNER_FACELETS[i];
+          const cols = triplet.map(([f, idx]) => colToFace[net[f][idx]]);
+          const rawCols = triplet.map(([f, idx]) => net[f][idx]);
           let ori = -1;
           for (let o = 0; o < 3; o++) {
             if (cols[o] === "U" || cols[o] === "D") { ori = o; break; }
           }
-          if (ori === -1) return { error: `Угол ${i + 1}: не найден цвет верха/низа (U/D)` };
+          if (ori === -1) {
+            errCount++;
+            if (!firstError) {
+              const locs = triplet.map(([f, idx]) => `${f}(${formatCellPos(idx)})=${rawCols[triplet.indexOf(triplet.find(x => x[0] === f && x[1] === idx))]}`).join(", ");
+              firstError = `Угол ${i + 1}: нет цвета верха/низа (${locs})`;
+            }
+            continue;
+          }
           const c1 = cols[(ori + 1) % 3];
           const c2 = cols[(ori + 2) % 3];
           const uOrD = cols[ori];
@@ -1392,75 +1409,104 @@
               found = j; break;
             }
           }
-          if (found === -1) return { error: `Невозможный угол (${cols.join("-")}) — проверьте цвета углов` };
+          if (found === -1) {
+            errCount++;
+            if (!firstError) {
+              firstError = `Невозможный угол (${rawCols.join("-")}) в позиции ${triplet.map(([f]) => f).join("-")}`;
+            }
+            continue;
+          }
           cp[i] = found;
           co[i] = ori;
-        }
-        if (new Set(cp).size !== 8) return { error: "Дублируется один из угловых элементов" };
-        if (co.reduce((a, b) => a + b, 0) % 3 !== 0) {
-          return { error: "Ошибка поворота угла (corner twist) — один угол повернут неверно" };
         }
 
         const ep = Array(12).fill(-1);
         const eo = Array(12).fill(0);
         for (let i = 0; i < 12; i++) {
-          const cols = EDGE_FACELETS[i].map(([f, idx]) => colToFace[net[f][idx]]);
+          const pair = EDGE_FACELETS[i];
+          const cols = pair.map(([f, idx]) => colToFace[net[f][idx]]);
+          const rawCols = pair.map(([f, idx]) => net[f][idx]);
           let found = -1;
           let ori = 0;
           for (let j = 0; j < 12; j++) {
             if (edgeCols[j][0] === cols[0] && edgeCols[j][1] === cols[1]) { found = j; ori = 0; break; }
             if (edgeCols[j][0] === cols[1] && edgeCols[j][1] === cols[0]) { found = j; ori = 1; break; }
           }
-          if (found === -1) return { error: `Невозможное ребро (${cols.join("-")}) — проверьте ребра` };
+          if (found === -1) {
+            errCount++;
+            if (!firstError) {
+              firstError = `Невозможное ребро (${rawCols.join("-")}) в позиции ${pair.map(([f]) => f).join("-")}`;
+            }
+            continue;
+          }
           ep[i] = found;
           eo[i] = ori;
         }
-        if (new Set(ep).size !== 12) return { error: "Дублируется одно из реберных элементов" };
+
+        if (errCount > 0) return { error: firstError, errCount };
+
+        if (new Set(cp).size !== 8) return { error: "Дублируется один из угловых элементов", errCount: 1 };
+        if (co.reduce((a, b) => a + b, 0) % 3 !== 0) {
+          return { error: "Ошибка поворота угла (corner twist) — один угол повернут неверно", errCount: 1 };
+        }
+        if (new Set(ep).size !== 12) return { error: "Дублируется одно из реберных элементов", errCount: 1 };
         if (eo.reduce((a, b) => a + b, 0) % 2 !== 0) {
-          return { error: "Ошибка переворота ребра (edge flip) — одно ребро перевернуто" };
+          return { error: "Ошибка переворота ребра (edge flip) — одно ребро перевернуто", errCount: 1 };
         }
 
         let cInv = 0, eInv = 0;
         for (let i = 0; i < 8; i++) for (let j = i + 1; j < 8; j++) if (cp[i] > cp[j]) cInv++;
         for (let i = 0; i < 12; i++) for (let j = i + 1; j < 12; j++) if (ep[i] > ep[j]) eInv++;
         if ((cInv % 2) !== (eInv % 2)) {
-          return { error: "Ошибка четности перестановок — два элемента поменяны местами (проверьте соседние наклейки)" };
+          return { error: "Ошибка четности перестановок — два элемента поменяны местами", errCount: 1 };
         }
 
-        return { cp, co, ep, eo };
+        return { cp, co, ep, eo, errCount: 0 };
       }
 
-      // Находит единственно физически валидную ориентацию граней (R, B, L, D) из top-view
-      // в каноническую крестовую развертку Kociemba (U и F зафиксированы в 0°).
-      // Отображение на экране остается в прямом виде сверху (top-view).
+      // Находит единственно физически валидную ориентацию граней (F, R, B, L, D) из top-view
+      // в каноническую крестовую развертку Kociemba (U зафиксирована в 0°).
+      // Если в скане есть ошибка 1-2 наклеек, возвращает диагностику для наиболее согласованного поворота.
       function resolveCanonicalNetAndCubie(rawTopViewNet) {
         const directRes = parseCanonicalNetToCubie(rawTopViewNet);
         if (!directRes.error) {
           return { canonNet: cloneNet(rawTopViewNet), cubie: directRes };
         }
 
-        let firstError = directRes.error;
-        for (let rRot = 0; rRot < 4; rRot++) {
-          for (let bRot = 0; bRot < 4; bRot++) {
-            for (let lRot = 0; lRot < 4; lRot++) {
-              for (let dRot = 0; dRot < 4; dRot++) {
-                const cand = {
-                  U: rawTopViewNet.U.slice(),
-                  F: rawTopViewNet.F.slice(),
-                  R: rotateGridCW(rawTopViewNet.R, rRot),
-                  B: rotateGridCW(rawTopViewNet.B, bRot),
-                  L: rotateGridCW(rawTopViewNet.L, lRot),
-                  D: rotateGridCW(rawTopViewNet.D, dRot)
-                };
-                const res = parseCanonicalNetToCubie(cand);
-                if (!res.error) {
-                  return { canonNet: cand, cubie: res };
+        let bestErrCount = Infinity;
+        let bestErrorMsg = directRes.error;
+
+        for (let fRot = 0; fRot < 4; fRot++) {
+          const fArr = rotateGridCW(rawTopViewNet.F, fRot);
+          for (let rRot = 0; rRot < 4; rRot++) {
+            const rArr = rotateGridCW(rawTopViewNet.R, rRot);
+            for (let bRot = 0; bRot < 4; bRot++) {
+              const bArr = rotateGridCW(rawTopViewNet.B, bRot);
+              for (let lRot = 0; lRot < 4; lRot++) {
+                const lArr = rotateGridCW(rawTopViewNet.L, lRot);
+                for (let dRot = 0; dRot < 4; dRot++) {
+                  const cand = {
+                    U: rawTopViewNet.U.slice(),
+                    F: fArr,
+                    R: rArr,
+                    B: bArr,
+                    L: lArr,
+                    D: rotateGridCW(rawTopViewNet.D, dRot)
+                  };
+                  const res = parseCanonicalNetToCubie(cand);
+                  if (!res.error) {
+                    return { canonNet: cand, cubie: res };
+                  }
+                  if (res.errCount < bestErrCount) {
+                    bestErrCount = res.errCount;
+                    bestErrorMsg = res.error;
+                  }
                 }
               }
             }
           }
         }
-        return { error: firstError };
+        return { error: bestErrorMsg };
       }
 
       function netToCubie(rawNet) {
@@ -2449,4 +2495,4 @@
   </script>
 </body>
 </html>
-<!-- LEGO Boost Rubik's Cube Solver v0.30 -->
+<!-- LEGO Boost Rubik's Cube Solver v0.31 -->
