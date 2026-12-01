@@ -1,10 +1,10 @@
-<!-- LEGO Boost Rubik's Cube Solver v0.29 -->
+<!-- LEGO Boost Rubik's Cube Solver v0.30 -->
 <!DOCTYPE html>
 <html lang="ru">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>LEGO Boost Rubik's Cube Solver v0.29</title>
+  <title>LEGO Boost Rubik's Cube Solver v0.30</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     body {
@@ -109,8 +109,8 @@
   <!-- ВЕРХНЯЯ ПАНЕЛЬ -->
   <header class="sticky top-0 z-30 bg-slate-950/95 backdrop-blur border-b border-slate-800 px-3 pt-1.5 pb-2.5">
     <div class="flex items-center justify-between text-[11px] font-mono text-slate-400 mb-1.5 px-1">
-      <span id="appVersion" class="text-sky-400 font-bold">v0.29</span>
-      <span id="jsStatus" class="text-emerald-400">SYSTEM: READY (PRESET NET + VERIFIED 3D SOLVER)</span>
+      <span id="appVersion" class="text-sky-400 font-bold">v0.30</span>
+      <span id="jsStatus" class="text-emerald-400">SYSTEM: READY (AUTO-ORIENTATION SOLVER)</span>
     </div>
 
     <div class="flex items-center justify-between gap-2">
@@ -580,26 +580,14 @@
         D: 0
       };
 
-      // Эталонная стартовая раскладка сетки (как на загруженном рисунке: каждая грань в виде сверху при сканировании)
+      // Эталонная стартовая раскладка сетки (правый нижний элемент R исправлен на R)
       const INITIAL_PRESET_NET = {
         U: ["B", "Y", "B", "W", "W", "R", "B", "W", "G"],
         L: ["O", "G", "O", "Y", "G", "B", "G", "R", "W"],
         F: ["R", "O", "O", "B", "R", "G", "W", "W", "R"],
-        R: ["Y", "Y", "Y", "R", "B", "Y", "W", "G", "Y"],
+        R: ["Y", "Y", "Y", "R", "B", "Y", "W", "G", "R"],
         B: ["G", "O", "Y", "B", "O", "O", "W", "W", "Y"],
         D: ["B", "B", "R", "O", "Y", "R", "O", "G", "G"]
-      };
-
-      // Точное количество поворотов на +90° по часовой стрелке для перевода каждой грани
-      // из вида сверху при сканировании (top-view) в каноническую крестовую развертку Kociemba:
-      // U: 0°, F: 0°, R: +90° (1), B: 180° (2), L: -90° (3), D: 180° (2)
-      const CANON_ROT_FROM_TOPVIEW = {
-        U: 0,
-        F: 0,
-        R: 1,
-        B: 2,
-        L: 3,
-        D: 2
       };
 
       function createFreshNet() {
@@ -643,14 +631,13 @@
         return m;
       }
 
-      // Создает состояние cellMap, соответствующее положению кубика сразу после завершения 6-го скана (D сверху)
       function createPostScanCellMap() {
         let m = createInitialCellMap();
-        m = mapFlipA(m);                  // -> F сверху
-        m = mapFlipA(mapMoveRtoF(m));     // -> R сверху
-        m = mapFlipA(mapMoveRtoF(m));     // -> B сверху
-        m = mapFlipA(mapMoveRtoF(m));     // -> L сверху
-        m = mapFlipA(mapMoveLtoF(m));     // -> D сверху
+        m = mapFlipA(m);
+        m = mapFlipA(mapMoveRtoF(m));
+        m = mapFlipA(mapMoveRtoF(m));
+        m = mapFlipA(mapMoveRtoF(m));
+        m = mapFlipA(mapMoveLtoF(m));
         return m;
       }
 
@@ -742,7 +729,7 @@
       };
 
       try {
-        const saved = localStorage.getItem("lego_rubik_cfg_v029");
+        const saved = localStorage.getItem("lego_rubik_cfg_v030");
         if (saved) Object.assign(state.config, JSON.parse(saved));
       } catch (e) {}
 
@@ -750,7 +737,7 @@
 
       function saveConfig() {
         try {
-          localStorage.setItem("lego_rubik_cfg_v029", JSON.stringify(state.config));
+          localStorage.setItem("lego_rubik_cfg_v030", JSON.stringify(state.config));
         } catch (e) {}
       }
 
@@ -1356,16 +1343,6 @@
         return ["U", "R", "F", "D", "L", "B"].every(f => net[f].every(c => c === net[f][4]));
       }
 
-      // Переводит сетку из формата «вид сверху при сканировании» (rawTopViewNet)
-      // в каноническую крестовую развертку Kociemba по проверенной таблице CANON_ROT_FROM_TOPVIEW
-      function toCanonicalNetForSolver(rawTopViewNet) {
-        const canon = createFreshNet();
-        for (const f of ["U", "R", "F", "D", "L", "B"]) {
-          canon[f] = rotateGridCW(rawTopViewNet[f], CANON_ROT_FROM_TOPVIEW[f]);
-        }
-        return canon;
-      }
-
       const CORNER_FACELETS = [
         [["U", 8], ["R", 0], ["F", 2]], // URF
         [["U", 6], ["F", 0], ["L", 2]], // UFL
@@ -1391,8 +1368,7 @@
         [["B", 3], ["R", 5]]  // BR
       ];
 
-      function netToCubie(rawNet) {
-        const net = toCanonicalNetForSolver(rawNet);
+      function parseCanonicalNetToCubie(net) {
         const colToFace = {};
         for (const f of ["U", "R", "F", "D", "L", "B"]) colToFace[net[f][4]] = f;
         const cornerCols = CORNER_FACELETS.map(cf => cf.map(([f]) => f));
@@ -1452,6 +1428,45 @@
         }
 
         return { cp, co, ep, eo };
+      }
+
+      // Находит единственно физически валидную ориентацию граней (R, B, L, D) из top-view
+      // в каноническую крестовую развертку Kociemba (U и F зафиксированы в 0°).
+      // Отображение на экране остается в прямом виде сверху (top-view).
+      function resolveCanonicalNetAndCubie(rawTopViewNet) {
+        const directRes = parseCanonicalNetToCubie(rawTopViewNet);
+        if (!directRes.error) {
+          return { canonNet: cloneNet(rawTopViewNet), cubie: directRes };
+        }
+
+        let firstError = directRes.error;
+        for (let rRot = 0; rRot < 4; rRot++) {
+          for (let bRot = 0; bRot < 4; bRot++) {
+            for (let lRot = 0; lRot < 4; lRot++) {
+              for (let dRot = 0; dRot < 4; dRot++) {
+                const cand = {
+                  U: rawTopViewNet.U.slice(),
+                  F: rawTopViewNet.F.slice(),
+                  R: rotateGridCW(rawTopViewNet.R, rRot),
+                  B: rotateGridCW(rawTopViewNet.B, bRot),
+                  L: rotateGridCW(rawTopViewNet.L, lRot),
+                  D: rotateGridCW(rawTopViewNet.D, dRot)
+                };
+                const res = parseCanonicalNetToCubie(cand);
+                if (!res.error) {
+                  return { canonNet: cand, cubie: res };
+                }
+              }
+            }
+          }
+        }
+        return { error: firstError };
+      }
+
+      function netToCubie(rawNet) {
+        const resolved = resolveCanonicalNetAndCubie(rawNet);
+        if (resolved.error) return { error: resolved.error };
+        return resolved.cubie;
       }
 
       function getValidationReport(net) {
@@ -1811,10 +1826,10 @@
       })();
 
       function solveCubeMoves(startNet) {
-        if (isSolved(toCanonicalNetForSolver(startNet))) return [];
-        const cubie = netToCubie(startNet);
-        if (cubie.error) return [];
-        return KOCIEMBA.solve(cubie);
+        const resolved = resolveCanonicalNetAndCubie(startNet);
+        if (resolved.error) return [];
+        if (isSolved(resolved.canonNet)) return [];
+        return KOCIEMBA.solve(resolved.cubie);
       }
 
       function simPushFlip(o) {
@@ -1939,7 +1954,8 @@
           return;
         }
 
-        if (isSolved(toCanonicalNetForSolver(state.cubeNet))) {
+        const resolved = resolveCanonicalNetAndCubie(state.cubeNet);
+        if (!resolved.error && isSolved(resolved.canonNet)) {
           state.plannedSteps = [];
           renderStepsMonitor();
           if (movesBox) {
@@ -2099,7 +2115,6 @@
         updatePlannedStepsFromCube();
       };
 
-      // Загружает стартовую раскладку сетки как на загруженном рисунке
       window.fillDemoCube = function () {
         state.cubeNet = createPresetNet();
         state.rawCapturedRgb = createFreshRawNet();
@@ -2434,4 +2449,4 @@
   </script>
 </body>
 </html>
-<!-- LEGO Boost Rubik's Cube Solver v0.29 -->
+<!-- LEGO Boost Rubik's Cube Solver v0.30 -->
