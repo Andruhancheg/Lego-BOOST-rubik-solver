@@ -1,10 +1,10 @@
-<!-- LEGO Boost Rubik's Cube Solver v0.35 -->
+<!-- LEGO Boost Rubik's Cube Solver v0.36 -->
 <!DOCTYPE html>
 <html lang="ru">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>LEGO Boost Rubik's Cube Solver v0.35</title>
+  <title>LEGO Boost Rubik's Cube Solver v0.36</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     body {
@@ -163,8 +163,8 @@
   <!-- ВЕРХНЯЯ ПАНЕЛЬ -->
   <header class="sticky top-0 z-30 bg-slate-950/95 backdrop-blur border-b border-slate-800 px-3 pt-1.5 pb-2.5">
     <div class="flex items-center justify-between text-[11px] font-mono text-slate-400 mb-1.5 px-1">
-      <span id="appVersion" class="text-sky-400 font-bold">v0.35</span>
-      <span id="jsStatus" class="text-emerald-400">SYSTEM: READY (D-AXIS FIXED + 3D KOCIEMBA)</span>
+      <span id="appVersion" class="text-sky-400 font-bold">v0.36</span>
+      <span id="jsStatus" class="text-emerald-400">SYSTEM: READY (D:-90° FIXED + 3D KOCIEMBA)</span>
     </div>
 
     <div class="flex items-center justify-between gap-2">
@@ -291,7 +291,7 @@
 
       <!-- Статус пошагового сканирования всех 6 сторон -->
       <div id="scanSequenceStatus" class="bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-emerald-400 font-medium">
-        Загружена стартовая сетка (54/54). 3D-модель и алгоритм Коцембы используют единую 3D-матрицу.
+        Загружена стартовая сетка (54/54). 3D-модель и алгоритм Коцембы используют единую 3D-матрицу (D: -90°).
       </div>
 
       <!-- Схема развертки 4x3 -->
@@ -680,14 +680,14 @@
       // R: -90° против часовой (3)
       // L: -90° против часовой (3)
       // B: -90° против часовой (3)
-      // D: 0° (0) — D[1] (Синий) стыкуется с F[7] (Белый), D[3] (Оранжевый) с L[7] (Зеленый)
+      // D: -90° против часовой (3) — компенсирует поворот +90° по часовой в 3D-модели
       const TOPVIEW_TO_3D_CW = {
         U: 0,
         F: 0,
         R: 3,
         L: 3,
         B: 3,
-        D: 0
+        D: 3
       };
 
       function buildCorrect3dNet(rawTopViewNet) {
@@ -841,7 +841,7 @@
       };
 
       try {
-        const saved = localStorage.getItem("lego_rubik_cfg_v035");
+        const saved = localStorage.getItem("lego_rubik_cfg_v036");
         if (saved) Object.assign(state.config, JSON.parse(saved));
       } catch (e) {}
 
@@ -849,7 +849,7 @@
 
       function saveConfig() {
         try {
-          localStorage.setItem("lego_rubik_cfg_v035", JSON.stringify(state.config));
+          localStorage.setItem("lego_rubik_cfg_v036", JSON.stringify(state.config));
         } catch (e) {}
       }
 
@@ -2324,7 +2324,7 @@
         state.scanIndex = 5;
         state.activeFace = "D";
         state.cellMap = createPostScanCellMap();
-        setScanStatusText("Загружена стартовая сетка (54/54). 3D-модель и алгоритм Коцембы используют единую 3D-матрицу.", "done");
+        setScanStatusText("Загружена стартовая сетка (54/54). 3D-модель и алгоритм Коцембы используют единую 3D-матрицу (D: -90°).", "done");
         renderAllCubeViews();
         updatePlannedStepsFromCube();
         logMsg("Загружена стартовая раскладка сетки (54/54)");
@@ -2411,8 +2411,8 @@
 
         const net3d = buildCorrect3dNet(state.cubeNet);
         const info = report.valid
-          ? "3D-модель: R:-90° L:-90° B:-90° D:0° (OK — 54/54)"
-          : "3D-модель: R:-90° L:-90° B:-90° D:0°";
+          ? "3D-модель: R:-90° L:-90° B:-90° D:-90° (OK — 54/54)"
+          : "3D-модель: R:-90° L:-90° B:-90° D:-90°";
         renderCube3d(net3d, info);
       }
 
@@ -2658,4 +2658,4 @@
   </script>
 </body>
 </html>
-<!-- LEGO Boost Rubik's Cube Solver v0.35 -->
+<!-- LEGO Boost Rubik's Cube Solver v0.36 -->
