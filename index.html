@@ -1,10 +1,10 @@
-<!-- LEGO Boost Rubik's Cube Solver v0.37 -->
+<!-- LEGO Boost Rubik's Cube Solver v0.38 -->
 <!DOCTYPE html>
 <html lang="ru">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>LEGO Boost Rubik's Cube Solver v0.37</title>
+  <title>LEGO Boost Rubik's Cube Solver v0.38</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     body {
@@ -163,8 +163,8 @@
   <!-- ВЕРХНЯЯ ПАНЕЛЬ -->
   <header class="sticky top-0 z-30 bg-slate-950/95 backdrop-blur border-b border-slate-800 px-3 pt-1.5 pb-2.5">
     <div class="flex items-center justify-between text-[11px] font-mono text-slate-400 mb-1.5 px-1">
-      <span id="appVersion" class="text-sky-400 font-bold">v0.37</span>
-      <span id="jsStatus" class="text-emerald-400">SYSTEM: READY (LOCKED 2D/3D + SOLVER FIX)</span>
+      <span id="appVersion" class="text-sky-400 font-bold">v0.38</span>
+      <span id="jsStatus" class="text-emerald-400">SYSTEM: READY (EXACT POST-D POSE KINEMATICS)</span>
     </div>
 
     <div class="flex items-center justify-between gap-2">
@@ -291,7 +291,7 @@
 
       <!-- Статус пошагового сканирования всех 6 сторон -->
       <div id="scanSequenceStatus" class="bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-emerald-400 font-medium">
-        Загружена стартовая сетка (54/54). 3D-модель и алгоритм Коцембы используют единую 3D-матрицу (D: -90°).
+        Загружена стартовая сетка (54/54). Старт сборки из позы после скана D (сверху D, фронт R, слева B, справа F).
       </div>
 
       <!-- Схема развертки 4x3 -->
@@ -835,7 +835,7 @@
       };
 
       try {
-        const saved = localStorage.getItem("lego_rubik_cfg_v037");
+        const saved = localStorage.getItem("lego_rubik_cfg_v038");
         if (saved) Object.assign(state.config, JSON.parse(saved));
       } catch (e) {}
 
@@ -843,7 +843,7 @@
 
       function saveConfig() {
         try {
-          localStorage.setItem("lego_rubik_cfg_v037", JSON.stringify(state.config));
+          localStorage.setItem("lego_rubik_cfg_v038", JSON.stringify(state.config));
         } catch (e) {}
       }
 
@@ -1641,9 +1641,6 @@
         return { cp, co, ep, eo, errCount: 0 };
       }
 
-      // 1. Проверяет точную 3D-матрицу buildCorrect3dNet(rawTopViewNet).
-      // 2. Если в скане/раскладке есть 1-2 конфликтующие клетки (например, дубль ребра из-за тени при сканировании),
-      //    автоматически находит ближайший валидный вариант виртуального куба (не меняя отображение 2D и 3D!).
       function resolveCanonicalNetAndCubie(rawTopViewNet) {
         const primary3dNet = buildCorrect3dNet(rawTopViewNet);
         const primaryRes = parseCanonicalNetToCubie(primary3dNet);
@@ -1655,8 +1652,6 @@
           };
         }
 
-        // Автокоррекция единичной опечатки стикера (1 или 2 клетки) в виртуальном буфере решателя,
-        // чтобы сборка запускалась даже при мелком сбое распознавания оттенка, не затрагивая 2D/3D модули
         const faces = ["U", "R", "F", "D", "L", "B"];
         const nonCenterSlots = [];
         for (const f of faces) {
@@ -1665,7 +1660,6 @@
           }
         }
 
-        // Перебор 1 измененной клетки (54 * 5 = 270 проверок, < 1 мс)
         for (const [f, idx] of nonCenterSlots) {
           const orig = primary3dNet[f][idx];
           for (const col of COLOR_CYCLE) {
@@ -1681,7 +1675,6 @@
           primary3dNet[f][idx] = orig;
         }
 
-        // Перебор пары измененных клеток (например, перепутаны 2 соседних стикера)
         for (let a = 0; a < nonCenterSlots.length; a++) {
           const [f1, i1] = nonCenterSlots[a];
           const orig1 = primary3dNet[f1][i1];
@@ -1689,7 +1682,6 @@
             const [f2, i2] = nonCenterSlots[b];
             const orig2 = primary3dNet[f2][i2];
             if (orig1 === orig2) continue;
-            // Сначала пробуем обмен двух клеток местами
             primary3dNet[f1][i1] = orig2;
             primary3dNet[f2][i2] = orig1;
             const swapRes = parseCanonicalNetToCubie(primary3dNet);
@@ -2084,23 +2076,37 @@
         return KOCIEMBA.solve(resolved.cubie);
       }
 
+      // Толкатель (переворот):
+      // было: снизу D, спереди F, справа R, слева L, сзади B, сверху U
+      // стало: снизу B, сзади U, сверху F, спереди D, справа R, слева L
       function simPushFlip(o) {
-        return { U: o.F, B: o.U, D: o.B, F: o.D, R: o.R, L: o.L };
+        return {
+          D: o.B,
+          B: o.U,
+          U: o.F,
+          F: o.D,
+          R: o.R,
+          L: o.L
+        };
       }
 
+      // Точная кинематика сборки из положения после сканирования D:
+      // сверху (U-слот) = D, снизу (D-слот) = U, спереди (F-слот) = R, слева (L-слот) = B, справа (R-слот) = F, сзади (B-слот) = L
       function buildRobotStepsFromMoves(moves) {
         let ori = {
-          U: state.cellMap.U[4].face,
-          D: state.cellMap.D[4].face,
-          F: state.cellMap.F[4].face,
-          B: state.cellMap.B[4].face,
-          R: state.cellMap.R[4].face,
-          L: state.cellMap.L[4].face
+          U: "D",
+          D: "U",
+          F: "R",
+          L: "B",
+          R: "F",
+          B: "L"
         };
 
+        // Поворот платформы -90° (влево) подводит правую грань (R-слот) на фронт (F-слот)
         function simMoveRtoF(o) {
           return { U: o.U, D: o.D, F: o.R, R: o.B, B: o.L, L: o.F };
         }
+        // Поворот платформы +90° (вправо) подводит левую грань (L-слот) на фронт (F-слот)
         function simMoveLtoF(o) {
           return { U: o.U, D: o.D, F: o.L, L: o.B, B: o.R, R: o.F };
         }
@@ -2120,6 +2126,7 @@
 
           let slot = findCurrentSlot(ori, targetFace);
 
+          // 1. Если нужная грань на боковой стороне (R, L или F), подводим её на тыл/фронт для переворота толкателем
           if (slot === "R") {
             actions.push({ type: "rotateC", turns: -1 });
             descParts.push("поворот -90°");
@@ -2137,6 +2144,10 @@
             slot = findCurrentSlot(ori, targetFace);
           }
 
+          // 2. Переводим нужную грань на нижнюю площадку (D-слот) через цикл толкателя:
+          //    B -> 1 переворот (B уходит вниз в D)
+          //    U -> 2 переворота (U -> B -> D)
+          //    F -> уже переведена на B выше -> 1 переворот (B -> D)
           if (slot === "B") {
             actions.push({ type: "flipA" });
             descParts.push("толкнуть-вернуть");
@@ -2147,6 +2158,7 @@
             ori = simPushFlip(simPushFlip(ori));
           }
 
+          // 3. Клешня фиксирует два верхних слоя, площадка вращает нижнюю грань (D-слот)
           const angleLabel = turns === 2 ? "180°" : turns === -1 ? "-90°" : "+90°";
           actions.push({ type: "clampB" });
           actions.push({ type: "rotateC", turns });
@@ -2374,7 +2386,7 @@
         state.scanIndex = 5;
         state.activeFace = "D";
         state.cellMap = createPostScanCellMap();
-        setScanStatusText("Загружена стартовая сетка (54/54). 3D-модель и алгоритм Коцембы используют единую 3D-матрицу (D: -90°).", "done");
+        setScanStatusText("Загружена стартовая сетка (54/54). Старт сборки из позы после скана D (сверху D, фронт R, слева B, справа F).", "done");
         renderAllCubeViews();
         updatePlannedStepsFromCube();
         logMsg("Загружена стартовая раскладка сетки (54/54)");
@@ -2709,4 +2721,4 @@
   </script>
 </body>
 </html>
-<!-- LEGO Boost Rubik's Cube Solver v0.37 -->
+<!-- LEGO Boost Rubik's Cube Solver v0.38 -->
