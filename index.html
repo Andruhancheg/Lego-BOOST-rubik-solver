@@ -1,10 +1,10 @@
-<!-- LEGO Boost Rubik's Cube Solver v0.25 -->
+<!-- LEGO Boost Rubik's Cube Solver v0.26 -->
 <!DOCTYPE html>
 <html lang="ru">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>LEGO Boost Rubik's Cube Solver v0.25</title>
+  <title>LEGO Boost Rubik's Cube Solver v0.26</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     body {
@@ -109,8 +109,8 @@
   <!-- ВЕРХНЯЯ ПАНЕЛЬ -->
   <header class="sticky top-0 z-30 bg-slate-950/95 backdrop-blur border-b border-slate-800 px-3 pt-1.5 pb-2.5">
     <div class="flex items-center justify-between text-[11px] font-mono text-slate-400 mb-1.5 px-1">
-      <span id="appVersion" class="text-sky-400 font-bold">v0.25</span>
-      <span id="jsStatus" class="text-emerald-400">SYSTEM: READY (EXACT 3D FACELET MAPPING)</span>
+      <span id="appVersion" class="text-sky-400 font-bold">v0.26</span>
+      <span id="jsStatus" class="text-emerald-400">SYSTEM: READY (PER-FACE ORIENTATION TABLE)</span>
     </div>
 
     <div class="flex items-center justify-between gap-2">
@@ -163,7 +163,7 @@
       <div class="flex items-center justify-between">
         <div>
           <h2 class="text-sm font-bold uppercase tracking-wider text-slate-200">1. Камера сканирования</h2>
-          <p class="text-[10px] text-sky-400">HSV-анализ + попиксельная 3D-проекция на развертку</p>
+          <p class="text-[10px] text-sky-400">HSV-анализ + калибровка угла каждой грани</p>
         </div>
         <div class="flex items-center gap-2">
           <label class="flex items-center gap-1 text-[11px] text-slate-400 cursor-pointer">
@@ -260,14 +260,18 @@
 
       <!-- Палитра для ручной правки выбранной грани + счетчик цветов -->
       <div class="bg-slate-950 rounded-xl p-2.5 border border-slate-800 space-y-2">
-        <div class="flex items-center justify-between text-xs">
-          <span class="text-slate-400">Активная грань: <strong id="selectedFaceTitle" class="text-sky-400">U (Верх / Камера)</strong></span>
-          <div class="flex items-center gap-2">
-            <button type="button" onclick="window.rotateSelectedFaceCW()" title="Повернуть активную грань на 90°"
-              class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] text-sky-300 border border-slate-700 cursor-pointer">
-              ↻ 90° грань
+        <div class="flex items-center justify-between text-xs gap-1">
+          <span class="text-slate-400 truncate">Грань: <strong id="selectedFaceTitle" class="text-sky-400">U (Верх / Камера)</strong></span>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button type="button" onclick="window.rotateSelectedFace(-1)" title="Повернуть грань на -90°"
+              class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] text-sky-300 border border-slate-700 cursor-pointer">
+              ↺ -90°
             </button>
-            <span id="validationBadge" class="text-[11px] font-mono text-amber-400">Не заполнено</span>
+            <button type="button" onclick="window.rotateSelectedFace(1)" title="Повернуть грань на +90°"
+              class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] text-sky-300 border border-slate-700 cursor-pointer">
+              ↻ +90°
+            </button>
+            <span id="validationBadge" class="text-[11px] font-mono text-amber-400">0/54</span>
           </div>
         </div>
 
@@ -566,6 +570,23 @@
         D: "D (Низ / Платформа)"
       };
 
+      // Эмпирически выверенная таблица поворота сетки 3x3 при считывании каждой грани с камеры
+      // (количество поворотов на +90° по часовой стрелке для приведения к канонической развертке):
+      // U (1-й скан): 0° (0)
+      // F (2-й скан): 0° (0)
+      // R (3-й скан): камера видит грань как бы слева -> -90° (3)
+      // B (4-й скан): камера видит грань как бы справа -> +90° (1)
+      // L (5-й скан): камера видит грань как бы слева -> -90° (3)
+      // D (6-й скан): переход с L на D -> -90° (3)
+      const FACE_SCAN_ROT_CW = {
+        U: 0,
+        F: 0,
+        R: 3,
+        B: 1,
+        L: 3,
+        D: 3
+      };
+
       function createFreshNet() {
         return {
           U: Array(9).fill("X"),
@@ -588,9 +609,6 @@
         };
       }
 
-      // Точная поклеточная 3D-карта кубика (54 индекса: грань + индекс 0..8).
-      // При каждом физическом движении пересчитывает, какой именно стикер [face, idx]
-      // оказался в каждой из 9 ячеек верхней грани U под камерой!
       function createInitialCellMap() {
         const m = {};
         for (const f of ["U", "D", "F", "B", "R", "L"]) {
@@ -609,7 +627,6 @@
         return [a[8], a[7], a[6], a[5], a[4], a[3], a[2], a[1], a[0]];
       }
 
-      // Толкатель (flipA): F -> U, U -> B (180°), B -> D (180°), D -> F, R -> R (+90°), L -> L (-90°)
       function mapFlipA(m) {
         return {
           U: m.F.slice(),
@@ -621,9 +638,6 @@
         };
       }
 
-      // Поворот платформы, подводящий R на место F (rotatePlatformC(-1)):
-      // вид сверху — весь куб поворачивается против часовой стрелки:
-      // R -> F, B -> R, L -> B, F -> L, U поворачивается против часовой (-90°), D по часовой (+90°)
       function mapMoveRtoF(m) {
         return {
           U: rot90CCWArr(m.U),
@@ -635,9 +649,6 @@
         };
       }
 
-      // Поворот платформы, подводящий L на место F (rotatePlatformC(1)):
-      // вид сверху — весь куб поворачивается по часовой стрелке:
-      // L -> F, F -> R, R -> B, B -> L, U поворачивается по часовой (+90°), D против часовой (-90°)
       function mapMoveLtoF(m) {
         return {
           U: rot90CWArr(m.U),
@@ -694,7 +705,7 @@
       };
 
       try {
-        const saved = localStorage.getItem("lego_rubik_cfg_v025");
+        const saved = localStorage.getItem("lego_rubik_cfg_v026");
         if (saved) Object.assign(state.config, JSON.parse(saved));
       } catch (e) {}
 
@@ -702,7 +713,7 @@
 
       function saveConfig() {
         try {
-          localStorage.setItem("lego_rubik_cfg_v025", JSON.stringify(state.config));
+          localStorage.setItem("lego_rubik_cfg_v026", JSON.stringify(state.config));
         } catch (e) {}
       }
 
@@ -1894,16 +1905,16 @@
         logMsg(`Рассчитан план сборки: ${state.plannedSteps.length} шагов (${moves.join(" ")})`);
       }
 
-      window.rotateSelectedFaceCW = function () {
+      // Ручной доворот выбранной грани (-1 = -90°, +1 = +90°)
+      window.rotateSelectedFace = function (dir) {
         const f = state.activeFace;
         if (!state.cubeNet[f]) return;
-        state.cubeNet[f] = rotateGridCW(state.cubeNet[f], 1);
+        state.cubeNet[f] = rotateGridCW(state.cubeNet[f], dir);
         renderAllCubeViews();
         updatePlannedStepsFromCube();
       };
 
-      // КНОПКА «ПЛЭЙ / ШАГ»: 3D-маршрут обхода всех 6 уникальных граней (U -> F -> R -> B -> L -> D)
-      // Использует поклеточную 3D-карту state.cellMap для точного отслеживания положения каждого стикера
+      // КНОПКА «ПЛЭЙ / ШАГ»: механический обход всех 6 уникальных граней (U -> F -> R -> B -> L -> D)
       window.playScanStep = async function () {
         const now = performance.now();
         if (now - state.lastScanClickTs < 1000) return;
@@ -1994,7 +2005,7 @@
         }
       };
 
-      // Записывает считанные 9 ячеек с камеры напрямую по их точным 3D-координатам [face, idx]
+      // Записывает считанные 9 ячеек с учетом угла поворота каждой грани (FACE_SCAN_ROT_CW)
       window.captureCurrentFace = function () {
         if (state.scanningStepBusy) return;
         const targetFace = state.activeFace;
@@ -2005,30 +2016,17 @@
           return;
         }
 
-        const camOffset = state.config.camRotOffset || 0;
-        const camColors = rotateGridCW(snap.colors, camOffset);
-        const camRaw = rotateGridCW(snap.rawRgb, camOffset);
+        const baseRot = FACE_SCAN_ROT_CW[targetFace] || 0;
+        const totalCw = (baseRot + (state.config.camRotOffset || 0)) % 4;
+        const orientedColors = rotateGridCW(snap.colors, totalCw);
+        const orientedRaw = rotateGridCW(snap.rawRgb, totalCw);
 
-        const topSlots = state.cellMap.U;
-        if (topSlots && topSlots[4].face === targetFace) {
-          const mappedColors = Array(9).fill("X");
-          const mappedRaw = Array(9).fill(null);
-          for (let camIdx = 0; camIdx < 9; camIdx++) {
-            const origIdx = topSlots[camIdx].idx;
-            mappedColors[origIdx] = camColors[camIdx];
-            mappedRaw[origIdx] = camRaw[camIdx].slice();
-          }
-          state.cubeNet[targetFace] = mappedColors;
-          state.rawCapturedRgb[targetFace] = mappedRaw;
-          state.scannedFaces[targetFace] = true;
-        } else {
-          state.cubeNet[targetFace] = camColors.slice();
-          state.rawCapturedRgb[targetFace] = camRaw.map(c => c.slice());
-          state.scannedFaces[targetFace] = true;
-        }
+        state.cubeNet[targetFace] = orientedColors.slice();
+        state.rawCapturedRgb[targetFace] = orientedRaw.map(c => c.slice());
+        state.scannedFaces[targetFace] = true;
 
         const rec = state.cubeNet[targetFace].join("");
-        logMsg(`Грань [${targetFace}] записана (3D-проекция): ${rec}`);
+        logMsg(`Грань [${targetFace}] записана (поворот ${totalCw * 90}°): ${rec}`);
 
         const idx = SCAN_ORDER.indexOf(targetFace);
         if (idx !== -1 && idx < SCAN_ORDER.length - 1) {
@@ -2143,7 +2141,7 @@
         const valBadge = $("validationBadge");
         if (valBadge) {
           const report = getValidationReport(state.cubeNet);
-          valBadge.textContent = report.valid ? "Готово (54/54)" : `Заполнено ${filled}/54`;
+          valBadge.textContent = report.valid ? "Готово (54/54)" : `${filled}/54`;
           valBadge.className = report.valid ? "text-[11px] font-mono text-emerald-400" : "text-[11px] font-mono text-amber-400";
         }
       }
@@ -2389,4 +2387,4 @@
   </script>
 </body>
 </html>
-<!-- LEGO Boost Rubik's Cube Solver v0.25 -->
+<!-- LEGO Boost Rubik's Cube Solver v0.26 -->
