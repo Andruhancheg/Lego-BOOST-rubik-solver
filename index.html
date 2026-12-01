@@ -1,10 +1,10 @@
-<!-- LEGO Boost Rubik's Cube Solver v0.27 -->
+<!-- LEGO Boost Rubik's Cube Solver v0.28 -->
 <!DOCTYPE html>
 <html lang="ru">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>LEGO Boost Rubik's Cube Solver v0.27</title>
+  <title>LEGO Boost Rubik's Cube Solver v0.28</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     body {
@@ -109,8 +109,8 @@
   <!-- ВЕРХНЯЯ ПАНЕЛЬ -->
   <header class="sticky top-0 z-30 bg-slate-950/95 backdrop-blur border-b border-slate-800 px-3 pt-1.5 pb-2.5">
     <div class="flex items-center justify-between text-[11px] font-mono text-slate-400 mb-1.5 px-1">
-      <span id="appVersion" class="text-sky-400 font-bold">v0.27</span>
-      <span id="jsStatus" class="text-emerald-400">SYSTEM: READY (RAW TOP-VIEW + D-PROJECTION)</span>
+      <span id="appVersion" class="text-sky-400 font-bold">v0.28</span>
+      <span id="jsStatus" class="text-emerald-400">SYSTEM: READY (TOP-VIEW MAPPING + END-POSE SYNC)</span>
     </div>
 
     <div class="flex items-center justify-between gap-2">
@@ -570,8 +570,7 @@
         D: "D (Низ / Платформа)"
       };
 
-      // Отменены компенсации поворотов вида на гранях 3, 4, 5, 6:
-      // все грани записываются напрямую в том виде, как они видны сверху под камерой
+      // Все 6 граней записываются и отображаются в прямом виде сверху (без автоповоротов)
       const FACE_SCAN_ROT_CW = {
         U: 0,
         F: 0,
@@ -676,6 +675,8 @@
         lastScanClickTs: 0,
         scanIndex: 0,
         cellMap: createInitialCellMap(),
+        // Сохраняет снимок top-view ориентации каждой грани в момент её сканирования
+        capturedTopViewSlots: {},
         scannedFaces: { U: false, L: false, F: false, R: false, B: false, D: false },
         isPaused: false,
         mediaStream: null,
@@ -699,7 +700,7 @@
       };
 
       try {
-        const saved = localStorage.getItem("lego_rubik_cfg_v027");
+        const saved = localStorage.getItem("lego_rubik_cfg_v028");
         if (saved) Object.assign(state.config, JSON.parse(saved));
       } catch (e) {}
 
@@ -707,7 +708,7 @@
 
       function saveConfig() {
         try {
-          localStorage.setItem("lego_rubik_cfg_v027", JSON.stringify(state.config));
+          localStorage.setItem("lego_rubik_cfg_v028", JSON.stringify(state.config));
         } catch (e) {}
       }
 
@@ -1313,12 +1314,60 @@
         return ["U", "R", "F", "D", "L", "B"].every(f => net[f].every(c => c === net[f][4]));
       }
 
-      // Приводит сетку, отображаемую на экране в виде «сверху при сканировании» (top-view),
-      // к канонической развертке Kociemba (где D приклеена к нижнему краю F -> поворот D на 180°)
+      // Вычисляет эталонную карту проекции сверху (top-view) для стандартного маршрута сканирования U->F->R->B->L->D
+      const DEFAULT_TOPVIEW_SLOTS = (() => {
+        let m = createInitialCellMap();
+        const res = { U: m.U.slice() };
+        // U -> F (flipA)
+        m = mapFlipA(m);
+        res.F = m.U.slice();
+        // F -> R (RtoF + flipA)
+        m = mapFlipA(mapMoveRtoF(m));
+        res.R = m.U.slice();
+        // R -> B (RtoF + flipA)
+        m = mapFlipA(mapMoveRtoF(m));
+        res.B = m.U.slice();
+        // B -> L (RtoF + flipA)
+        m = mapFlipA(mapMoveRtoF(m));
+        res.L = m.U.slice();
+        // L -> D (LtoF + flipA)
+        m = mapFlipA(mapMoveLtoF(m));
+        res.D = m.U.slice();
+        return res;
+      })();
+
+      // Переводит сетку из формата «вид сверху при сканировании» (rawTopViewNet)
+      // в каноническую крестовую развертку Kociemba, не меняя отображение на экране
       function toCanonicalNetForSolver(rawTopViewNet) {
-        const canon = cloneNet(rawTopViewNet);
-        canon.D = rot180Arr(rawTopViewNet.D);
+        const canon = createFreshNet();
+        for (const f of ["U", "R", "F", "D", "L", "B"]) {
+          const slots = state.capturedTopViewSlots[f] || DEFAULT_TOPVIEW_SLOTS[f];
+          const topArr = rawTopViewNet[f];
+          if (slots && slots[4].face === f) {
+            const out = Array(9).fill("X");
+            for (let camIdx = 0; camIdx < 9; camIdx++) {
+              out[slots[camIdx].idx] = topArr[camIdx];
+            }
+            canon[f] = out;
+          } else {
+            canon[f] = topArr.slice();
+          }
+        }
         return canon;
+      }
+
+      // Обратное преобразование: из канонической развертки Kociemba в top-view (для Тест-скрамбла)
+      function fromCanonicalToTopView(canonNet) {
+        const topNet = createFreshNet();
+        for (const f of ["U", "R", "F", "D", "L", "B"]) {
+          const slots = DEFAULT_TOPVIEW_SLOTS[f];
+          const out = Array(9).fill("X");
+          for (let camIdx = 0; camIdx < 9; camIdx++) {
+            out[camIdx] = canonNet[f][slots[camIdx].idx];
+          }
+          topNet[f] = out;
+        }
+        return topNet;
       }
 
       const CORNER_FACELETS = [
@@ -1777,7 +1826,16 @@
       }
 
       function buildRobotStepsFromMoves(moves) {
-        let ori = { U: "U", D: "D", F: "F", B: "B", R: "R", L: "L" };
+        // Инициализируем положение кубика из фактического состояния после окончания сканирования (state.cellMap),
+        // чтобы сборка стартовала точно из той позиции, в которой кубик остался после 6-го скана
+        let ori = {
+          U: state.cellMap.U[4].face,
+          D: state.cellMap.D[4].face,
+          F: state.cellMap.F[4].face,
+          B: state.cellMap.B[4].face,
+          R: state.cellMap.R[4].face,
+          L: state.cellMap.L[4].face
+        };
 
         function simMoveRtoF(o) {
           return { U: o.U, D: o.D, F: o.R, R: o.B, B: o.L, L: o.F };
@@ -1887,7 +1945,7 @@
           return;
         }
 
-        if (isSolved(state.cubeNet)) {
+        if (isSolved(toCanonicalNetForSolver(state.cubeNet))) {
           state.plannedSteps = [];
           renderStepsMonitor();
           if (movesBox) {
@@ -2008,7 +2066,7 @@
         }
       };
 
-      // Записывает считанные 9 ячеек без принудительных поворотов (вид сверху как на камере)
+      // Записывает считанные 9 ячеек в прямом виде сверху (как видно на камере)
       window.captureCurrentFace = function () {
         if (state.scanningStepBusy) return;
         const targetFace = state.activeFace;
@@ -2027,6 +2085,13 @@
         state.cubeNet[targetFace] = orientedColors.slice();
         state.rawCapturedRgb[targetFace] = orientedRaw.map(c => c.slice());
         state.scannedFaces[targetFace] = true;
+
+        // Запоминаем точную 3D-ориентацию этой грани в момент сканирования
+        if (state.cellMap.U[4].face === targetFace) {
+          state.capturedTopViewSlots[targetFace] = state.cellMap.U.map(item => ({ ...item }));
+        } else {
+          state.capturedTopViewSlots[targetFace] = DEFAULT_TOPVIEW_SLOTS[targetFace].map(item => ({ ...item }));
+        }
 
         const rec = state.cubeNet[targetFace].join("");
         logMsg(`Грань [${targetFace}] записана: ${rec}`);
@@ -2059,9 +2124,11 @@
           D: Array(9).fill("Y")
         };
         demo = applyAlg(demo, "R U R' U' F2 D' L B2 R' D");
-        // Для отображения в top-view (как при сканировании сверху) D повернута на 180° относительно канонической развертки
-        demo.D = rot180Arr(demo.D);
-        state.cubeNet = cloneNet(demo);
+        state.capturedTopViewSlots = {};
+        for (const f of ["U", "R", "F", "D", "L", "B"]) {
+          state.capturedTopViewSlots[f] = DEFAULT_TOPVIEW_SLOTS[f].map(item => ({ ...item }));
+        }
+        state.cubeNet = fromCanonicalToTopView(demo);
         state.rawCapturedRgb = createFreshRawNet();
         state.scannedFaces = { U: true, L: true, F: true, R: true, B: true, D: true };
         state.scanIndex = 0;
@@ -2074,6 +2141,7 @@
       window.clearCubeNet = function () {
         state.cubeNet = createFreshNet();
         state.rawCapturedRgb = createFreshRawNet();
+        state.capturedTopViewSlots = {};
         state.scannedFaces = { U: false, L: false, F: false, R: false, B: false, D: false };
         state.activeFace = "U";
         state.scanIndex = 0;
@@ -2392,4 +2460,4 @@
   </script>
 </body>
 </html>
-<!-- LEGO Boost Rubik's Cube Solver v0.27 -->
+<!-- LEGO Boost Rubik's Cube Solver v0.28 -->
