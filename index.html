@@ -1,10 +1,10 @@
-<!-- LEGO Boost Rubik's Cube Solver v0.34 -->
+<!-- LEGO Boost Rubik's Cube Solver v0.35 -->
 <!DOCTYPE html>
 <html lang="ru">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>LEGO Boost Rubik's Cube Solver v0.34</title>
+  <title>LEGO Boost Rubik's Cube Solver v0.35</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     body {
@@ -163,8 +163,8 @@
   <!-- ВЕРХНЯЯ ПАНЕЛЬ -->
   <header class="sticky top-0 z-30 bg-slate-950/95 backdrop-blur border-b border-slate-800 px-3 pt-1.5 pb-2.5">
     <div class="flex items-center justify-between text-[11px] font-mono text-slate-400 mb-1.5 px-1">
-      <span id="appVersion" class="text-sky-400 font-bold">v0.34</span>
-      <span id="jsStatus" class="text-emerald-400">SYSTEM: READY (RESTORED 3D CUBE + KOCIEMBA)</span>
+      <span id="appVersion" class="text-sky-400 font-bold">v0.35</span>
+      <span id="jsStatus" class="text-emerald-400">SYSTEM: READY (D-AXIS FIXED + 3D KOCIEMBA)</span>
     </div>
 
     <div class="flex items-center justify-between gap-2">
@@ -291,7 +291,7 @@
 
       <!-- Статус пошагового сканирования всех 6 сторон -->
       <div id="scanSequenceStatus" class="bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-emerald-400 font-medium">
-        Загружена стартовая сетка (54/54). 3D-модель построена с точной компенсацией осей R, L, B, D.
+        Загружена стартовая сетка (54/54). 3D-модель и алгоритм Коцембы используют единую 3D-матрицу.
       </div>
 
       <!-- Схема развертки 4x3 -->
@@ -677,17 +677,17 @@
       // Точная компенсация поворота граней из 2D-развертки в реальный 3D-куб:
       // U: 0° (0)
       // F: 0° (0)
-      // R: -90° против часовой (3), компенсирует +90° по часовой
-      // L: -90° против часовой (3), компенсирует +90° по часовой
-      // B: -90° против часовой (3), компенсирует +90° по часовой
-      // D: +90° по часовой (1), компенсирует -90° против часовой
+      // R: -90° против часовой (3)
+      // L: -90° против часовой (3)
+      // B: -90° против часовой (3)
+      // D: 0° (0) — D[1] (Синий) стыкуется с F[7] (Белый), D[3] (Оранжевый) с L[7] (Зеленый)
       const TOPVIEW_TO_3D_CW = {
         U: 0,
         F: 0,
         R: 3,
         L: 3,
         B: 3,
-        D: 1
+        D: 0
       };
 
       function buildCorrect3dNet(rawTopViewNet) {
@@ -841,7 +841,7 @@
       };
 
       try {
-        const saved = localStorage.getItem("lego_rubik_cfg_v034");
+        const saved = localStorage.getItem("lego_rubik_cfg_v035");
         if (saved) Object.assign(state.config, JSON.parse(saved));
       } catch (e) {}
 
@@ -849,7 +849,7 @@
 
       function saveConfig() {
         try {
-          localStorage.setItem("lego_rubik_cfg_v034", JSON.stringify(state.config));
+          localStorage.setItem("lego_rubik_cfg_v035", JSON.stringify(state.config));
         } catch (e) {}
       }
 
@@ -1647,9 +1647,7 @@
         return { cp, co, ep, eo, errCount: 0 };
       }
 
-      // 1. Сначала строим правильную 3D-модель кубика через TOPVIEW_TO_3D_CW
-      //    (R: -90°, L: -90°, B: -90°, D: +90°) — так 3D-куб и решатель используют одну и ту же модель!
-      // 2. Если при ручной правке какая-то грань была повернута, автоподбор найдет валидную проекцию.
+      // Строго использует ту же 3D-матрицу buildCorrect3dNet, которую отображает 3D-куб
       function resolveCanonicalNetAndCubie(rawTopViewNet) {
         const primary3dNet = buildCorrect3dNet(rawTopViewNet);
         const primaryRes = parseCanonicalNetToCubie(primary3dNet);
@@ -1660,49 +1658,11 @@
             rots: { F: TOPVIEW_TO_3D_CW.F, R: TOPVIEW_TO_3D_CW.R, B: TOPVIEW_TO_3D_CW.B, L: TOPVIEW_TO_3D_CW.L, D: TOPVIEW_TO_3D_CW.D }
           };
         }
-
-        let bestErrCount = primaryRes.errCount;
-        let bestErrorMsg = primaryRes.error;
-        let bestCand = primary3dNet;
-        let bestRots = { F: TOPVIEW_TO_3D_CW.F, R: TOPVIEW_TO_3D_CW.R, B: TOPVIEW_TO_3D_CW.B, L: TOPVIEW_TO_3D_CW.L, D: TOPVIEW_TO_3D_CW.D };
-
-        for (let fRot = 0; fRot < 4; fRot++) {
-          const fArr = rotateGridCW(rawTopViewNet.F, fRot);
-          for (let rRot = 0; rRot < 4; rRot++) {
-            const rArr = rotateGridCW(rawTopViewNet.R, rRot);
-            for (let bRot = 0; bRot < 4; bRot++) {
-              const bArr = rotateGridCW(rawTopViewNet.B, bRot);
-              for (let lRot = 0; lRot < 4; lRot++) {
-                const lArr = rotateGridCW(rawTopViewNet.L, lRot);
-                for (let dRot = 0; dRot < 4; dRot++) {
-                  const cand = {
-                    U: rawTopViewNet.U.slice(),
-                    F: fArr,
-                    R: rArr,
-                    B: bArr,
-                    L: lArr,
-                    D: rotateGridCW(rawTopViewNet.D, dRot)
-                  };
-                  const res = parseCanonicalNetToCubie(cand);
-                  if (!res.error) {
-                    return {
-                      canonNet: cand,
-                      cubie: res,
-                      rots: { F: fRot, R: rRot, B: bRot, L: lRot, D: dRot }
-                    };
-                  }
-                  if (res.errCount < bestErrCount) {
-                    bestErrCount = res.errCount;
-                    bestErrorMsg = res.error;
-                    bestCand = cand;
-                    bestRots = { F: fRot, R: rRot, B: bRot, L: lRot, D: dRot };
-                  }
-                }
-              }
-            }
-          }
-        }
-        return { error: bestErrorMsg, bestCand, bestRots };
+        return {
+          error: primaryRes.error,
+          bestCand: primary3dNet,
+          bestRots: { F: TOPVIEW_TO_3D_CW.F, R: TOPVIEW_TO_3D_CW.R, B: TOPVIEW_TO_3D_CW.B, L: TOPVIEW_TO_3D_CW.L, D: TOPVIEW_TO_3D_CW.D }
+        };
       }
 
       function netToCubie(rawNet) {
@@ -2364,7 +2324,7 @@
         state.scanIndex = 5;
         state.activeFace = "D";
         state.cellMap = createPostScanCellMap();
-        setScanStatusText("Загружена стартовая сетка (54/54). 3D-модель построена с точной компенсацией осей R, L, B, D.", "done");
+        setScanStatusText("Загружена стартовая сетка (54/54). 3D-модель и алгоритм Коцембы используют единую 3D-матрицу.", "done");
         renderAllCubeViews();
         updatePlannedStepsFromCube();
         logMsg("Загружена стартовая раскладка сетки (54/54)");
@@ -2449,21 +2409,11 @@
           valBadge.className = report.valid ? "text-[11px] font-mono text-emerald-400" : "text-[11px] font-mono text-amber-400";
         }
 
-        // 3D-модель строится через buildCorrect3dNet / resolveCanonicalNetAndCubie (единая модель с решателем)
-        if (filled === 54 && COLOR_CYCLE.every(k => counts[k] === 9)) {
-          const resolved = resolveCanonicalNetAndCubie(state.cubeNet);
-          if (!resolved.error) {
-            const r = resolved.rots;
-            const info = `3D-модель: F:${r.F * 90}° R:${r.R * 90}° B:${r.B * 90}° L:${r.L * 90}° D:${r.D * 90}° (OK)`;
-            renderCube3d(resolved.canonNet, info);
-          } else {
-            const r = resolved.bestRots || { F: 0, R: 3, B: 3, L: 3, D: 1 };
-            const info = `3D-модель: F:${r.F * 90}° R:${r.R * 90}° B:${r.B * 90}° L:${r.L * 90}° D:${r.D * 90}°`;
-            renderCube3d(resolved.bestCand || buildCorrect3dNet(state.cubeNet), info);
-          }
-        } else {
-          renderCube3d(buildCorrect3dNet(state.cubeNet), "Потяните мышью или пальцем для вращения 3D-куба");
-        }
+        const net3d = buildCorrect3dNet(state.cubeNet);
+        const info = report.valid
+          ? "3D-модель: R:-90° L:-90° B:-90° D:0° (OK — 54/54)"
+          : "3D-модель: R:-90° L:-90° B:-90° D:0°";
+        renderCube3d(net3d, info);
       }
 
       async function executeRobotAction(act) {
@@ -2708,4 +2658,4 @@
   </script>
 </body>
 </html>
-<!-- LEGO Boost Rubik's Cube Solver v0.34 -->
+<!-- LEGO Boost Rubik's Cube Solver v0.35 -->
