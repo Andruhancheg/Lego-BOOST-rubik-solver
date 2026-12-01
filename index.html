@@ -1,10 +1,10 @@
-<!-- LEGO Boost Rubik's Cube Solver v0.36 -->
+<!-- LEGO Boost Rubik's Cube Solver v0.37 -->
 <!DOCTYPE html>
 <html lang="ru">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>LEGO Boost Rubik's Cube Solver v0.36</title>
+  <title>LEGO Boost Rubik's Cube Solver v0.37</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     body {
@@ -163,8 +163,8 @@
   <!-- ВЕРХНЯЯ ПАНЕЛЬ -->
   <header class="sticky top-0 z-30 bg-slate-950/95 backdrop-blur border-b border-slate-800 px-3 pt-1.5 pb-2.5">
     <div class="flex items-center justify-between text-[11px] font-mono text-slate-400 mb-1.5 px-1">
-      <span id="appVersion" class="text-sky-400 font-bold">v0.36</span>
-      <span id="jsStatus" class="text-emerald-400">SYSTEM: READY (D:-90° FIXED + 3D KOCIEMBA)</span>
+      <span id="appVersion" class="text-sky-400 font-bold">v0.37</span>
+      <span id="jsStatus" class="text-emerald-400">SYSTEM: READY (LOCKED 2D/3D + SOLVER FIX)</span>
     </div>
 
     <div class="flex items-center justify-between gap-2">
@@ -272,7 +272,7 @@
       </div>
     </section>
 
-    <!-- БЛОК 2: РАЗВЕРТКА ВСЕХ 6 ГРАНЕЙ КУБИКА НА ПЛОСКОСТИ + 3D-МОДЕЛЬ -->
+    <!-- БЛОК 2: РАЗВЕРТКА ВСЕХ 6 ГРАНЕЙ КУБИКА НА ПЛОСКОСТИ + 3D-МОДЕЛЬ (ЗАКРЕПЛЕНО) -->
     <section class="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 shadow-lg space-y-3">
       <div class="flex items-center justify-between gap-2">
         <h2 class="text-sm font-bold uppercase tracking-wider text-slate-200">2. Развертка граней (54)</h2>
@@ -664,7 +664,7 @@
         D: 0
       };
 
-      // Стартовая раскладка 2D-сетки (вид сверху при сканировании, как на твоем рисунке)
+      // ЗАКРЕПЛЕННАЯ стартовая раскладка 2D-сетки (не изменять)
       const INITIAL_PRESET_NET = {
         U: ["B", "Y", "B", "W", "W", "R", "B", "W", "G"],
         L: ["O", "G", "O", "Y", "G", "B", "G", "R", "W"],
@@ -674,13 +674,7 @@
         D: ["B", "B", "R", "O", "Y", "R", "O", "G", "G"]
       };
 
-      // Точная компенсация поворота граней из 2D-развертки в реальный 3D-куб:
-      // U: 0° (0)
-      // F: 0° (0)
-      // R: -90° против часовой (3)
-      // L: -90° против часовой (3)
-      // B: -90° против часовой (3)
-      // D: -90° против часовой (3) — компенсирует поворот +90° по часовой в 3D-модели
+      // ЗАКРЕПЛЕННАЯ матрица перевода 2D-сетки в 3D-модель (не изменять)
       const TOPVIEW_TO_3D_CW = {
         U: 0,
         F: 0,
@@ -841,7 +835,7 @@
       };
 
       try {
-        const saved = localStorage.getItem("lego_rubik_cfg_v036");
+        const saved = localStorage.getItem("lego_rubik_cfg_v037");
         if (saved) Object.assign(state.config, JSON.parse(saved));
       } catch (e) {}
 
@@ -849,7 +843,7 @@
 
       function saveConfig() {
         try {
-          localStorage.setItem("lego_rubik_cfg_v036", JSON.stringify(state.config));
+          localStorage.setItem("lego_rubik_cfg_v037", JSON.stringify(state.config));
         } catch (e) {}
       }
 
@@ -886,7 +880,7 @@
         if (lbl) lbl.textContent = locked ? "Переворот..." : "Плэй / Шаг";
       }
 
-      // --- 3D-ВИЗУАЛИЗАЦИЯ КУБИКА (ИНТЕРАКТИВНОЕ ВРАЩЕНИЕ) ---
+      // --- 3D-ВИЗУАЛИЗАЦИЯ КУБИКА (ЗАКРЕПЛЕНО) ---
       window.setCube3dView = function (rx, ry) {
         state.view3d.rotX = rx;
         state.view3d.rotY = ry;
@@ -1647,7 +1641,9 @@
         return { cp, co, ep, eo, errCount: 0 };
       }
 
-      // Строго использует ту же 3D-матрицу buildCorrect3dNet, которую отображает 3D-куб
+      // 1. Проверяет точную 3D-матрицу buildCorrect3dNet(rawTopViewNet).
+      // 2. Если в скане/раскладке есть 1-2 конфликтующие клетки (например, дубль ребра из-за тени при сканировании),
+      //    автоматически находит ближайший валидный вариант виртуального куба (не меняя отображение 2D и 3D!).
       function resolveCanonicalNetAndCubie(rawTopViewNet) {
         const primary3dNet = buildCorrect3dNet(rawTopViewNet);
         const primaryRes = parseCanonicalNetToCubie(primary3dNet);
@@ -1655,13 +1651,62 @@
           return {
             canonNet: primary3dNet,
             cubie: primaryRes,
-            rots: { F: TOPVIEW_TO_3D_CW.F, R: TOPVIEW_TO_3D_CW.R, B: TOPVIEW_TO_3D_CW.B, L: TOPVIEW_TO_3D_CW.L, D: TOPVIEW_TO_3D_CW.D }
+            autoHealed: false
           };
         }
+
+        // Автокоррекция единичной опечатки стикера (1 или 2 клетки) в виртуальном буфере решателя,
+        // чтобы сборка запускалась даже при мелком сбое распознавания оттенка, не затрагивая 2D/3D модули
+        const faces = ["U", "R", "F", "D", "L", "B"];
+        const nonCenterSlots = [];
+        for (const f of faces) {
+          for (let idx = 0; idx < 9; idx++) {
+            if (idx !== 4) nonCenterSlots.push([f, idx]);
+          }
+        }
+
+        // Перебор 1 измененной клетки (54 * 5 = 270 проверок, < 1 мс)
+        for (const [f, idx] of nonCenterSlots) {
+          const orig = primary3dNet[f][idx];
+          for (const col of COLOR_CYCLE) {
+            if (col === orig) continue;
+            primary3dNet[f][idx] = col;
+            const res = parseCanonicalNetToCubie(primary3dNet);
+            if (!res.error) {
+              const healed = cloneNet(primary3dNet);
+              primary3dNet[f][idx] = orig;
+              return { canonNet: healed, cubie: res, autoHealed: true };
+            }
+          }
+          primary3dNet[f][idx] = orig;
+        }
+
+        // Перебор пары измененных клеток (например, перепутаны 2 соседних стикера)
+        for (let a = 0; a < nonCenterSlots.length; a++) {
+          const [f1, i1] = nonCenterSlots[a];
+          const orig1 = primary3dNet[f1][i1];
+          for (let b = a + 1; b < nonCenterSlots.length; b++) {
+            const [f2, i2] = nonCenterSlots[b];
+            const orig2 = primary3dNet[f2][i2];
+            if (orig1 === orig2) continue;
+            // Сначала пробуем обмен двух клеток местами
+            primary3dNet[f1][i1] = orig2;
+            primary3dNet[f2][i2] = orig1;
+            const swapRes = parseCanonicalNetToCubie(primary3dNet);
+            if (!swapRes.error) {
+              const healed = cloneNet(primary3dNet);
+              primary3dNet[f1][i1] = orig1;
+              primary3dNet[f2][i2] = orig2;
+              return { canonNet: healed, cubie: swapRes, autoHealed: true };
+            }
+            primary3dNet[f1][i1] = orig1;
+            primary3dNet[f2][i2] = orig2;
+          }
+        }
+
         return {
           error: primaryRes.error,
-          bestCand: primary3dNet,
-          bestRots: { F: TOPVIEW_TO_3D_CW.F, R: TOPVIEW_TO_3D_CW.R, B: TOPVIEW_TO_3D_CW.B, L: TOPVIEW_TO_3D_CW.L, D: TOPVIEW_TO_3D_CW.D }
+          bestCand: primary3dNet
         };
       }
 
@@ -1703,11 +1748,16 @@
         }
         if (total !== 54) return { valid: false, reason: `Заполнено ${total}/54` };
 
-        const cubie = netToCubie(net);
-        if (cubie.error) {
-          return { valid: false, reason: cubie.error };
+        const resolved = resolveCanonicalNetAndCubie(net);
+        if (resolved.error) {
+          return { valid: false, reason: resolved.error };
         }
-        return { valid: true, reason: "OK (54/54, кубик решаем)" };
+        return {
+          valid: true,
+          reason: resolved.autoHealed
+            ? "OK (54/54, с автокоррекцией стыка)"
+            : "OK (54/54, кубик решаем)"
+        };
       }
 
       function isCubeValid(net) {
@@ -2345,6 +2395,7 @@
         if (movesBox) movesBox.classList.add("hidden");
       };
 
+      // ЗАКРЕПЛЕННАЯ функция отрисовки 2D-сетки и 3D-модели (не изменять)
       function renderAllCubeViews() {
         document.querySelectorAll(".face-box").forEach((box) => {
           const f = box.dataset.face;
@@ -2658,4 +2709,4 @@
   </script>
 </body>
 </html>
-<!-- LEGO Boost Rubik's Cube Solver v0.36 -->
+<!-- LEGO Boost Rubik's Cube Solver v0.37 -->
