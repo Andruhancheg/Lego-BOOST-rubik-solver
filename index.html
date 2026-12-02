@@ -1,10 +1,10 @@
-<!-- LEGO Boost Rubik's Cube Solver v0.45 -->
+<!-- LEGO Boost Rubik's Cube Solver v0.46 -->
 <!DOCTYPE html>
 <html lang="ru">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>LEGO Boost Rubik's Cube Solver v0.45</title>
+  <title>LEGO Boost Rubik's Cube Solver v0.46</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     body {
@@ -163,8 +163,8 @@
   <!-- ВЕРХНЯЯ ПАНЕЛЬ -->
   <header class="sticky top-0 z-30 bg-slate-950/95 backdrop-blur border-b border-slate-800 px-3 pt-1.5 pb-2.5">
     <div class="flex items-center justify-between text-[11px] font-mono text-slate-400 mb-1.5 px-1">
-      <span id="appVersion" class="text-sky-400 font-bold">v0.45</span>
-      <span id="jsStatus" class="text-emerald-400">SYSTEM: READY (INV_C DEFAULT OFF + SIMULATOR)</span>
+      <span id="appVersion" class="text-sky-400 font-bold">v0.46</span>
+      <span id="jsStatus" class="text-emerald-400">SYSTEM: READY (INV_C OFF + SIMULATOR v0.46)</span>
     </div>
 
     <div class="flex items-center justify-between gap-2">
@@ -836,7 +836,7 @@
       };
 
       try {
-        const saved = localStorage.getItem("lego_rubik_cfg_v045");
+        const saved = localStorage.getItem("lego_rubik_cfg_v046");
         if (saved) Object.assign(state.config, JSON.parse(saved));
       } catch (e) {}
 
@@ -844,7 +844,7 @@
 
       function saveConfig() {
         try {
-          localStorage.setItem("lego_rubik_cfg_v045", JSON.stringify(state.config));
+          localStorage.setItem("lego_rubik_cfg_v046", JSON.stringify(state.config));
         } catch (e) {}
       }
 
@@ -2127,7 +2127,6 @@
 
           let slot = findCurrentSlot(ori, targetFace);
 
-          // 1. Подводим грань на тыл (B-слот) при разжатой клешне ровно одним поворотом платформы
           if (slot === "R") {
             actions.push({ type: "rotateC", turns: 1 });
             descParts.push("поворот вправо +90° (на тыл)");
@@ -2145,7 +2144,6 @@
             slot = findCurrentSlot(ori, targetFace);
           }
 
-          // 2. Переводим нужную грань на нижнюю платформу (D-слот) циклом толкателя
           if (slot === "B") {
             actions.push({ type: "flipA" });
             descParts.push("толкнуть-вернуть");
@@ -2156,7 +2154,6 @@
             ori = simPushFlip(simPushFlip(ori));
           }
 
-          // 3. Клешня фиксирует два верхних слоя, площадка вращает нижнюю грань (D-слот)
           const bottomQuarterTurns = turns === 2 ? 2 : -turns;
           const angleLabel = bottomQuarterTurns === 2 ? "180°" : bottomQuarterTurns === -1 ? "влево -90°" : "вправо +90°";
           actions.push({ type: "clampB" });
@@ -2195,7 +2192,8 @@
                 for (let k = 0; k < t; k++) ori = simTurnRight90(ori);
               } else {
                 const bottomFace = ori.D;
-                const bottomCwCount = (((-act.turns) % 4) + 4) % 4;
+                const rawCw = bottomFace === "U" ? act.turns : -act.turns;
+                const bottomCwCount = ((rawCw % 4) + 4) % 4;
                 for (let k = 0; k < bottomCwCount; k++) {
                   simCube = applyBasicMove(simCube, bottomFace);
                 }
@@ -2768,4 +2766,4 @@
   </script>
 </body>
 </html>
-<!-- LEGO Boost Rubik's Cube Solver v0.45 -->
+<!-- LEGO Boost Rubik's Cube Solver v0.46 -->
