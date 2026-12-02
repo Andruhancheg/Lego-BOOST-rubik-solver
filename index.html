@@ -1,10 +1,10 @@
-<!-- LEGO Boost Rubik's Cube Solver v0.40 -->
+<!-- LEGO Boost Rubik's Cube Solver v0.41 -->
 <!DOCTYPE html>
 <html lang="ru">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>LEGO Boost Rubik's Cube Solver v0.40</title>
+  <title>LEGO Boost Rubik's Cube Solver v0.41</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     body {
@@ -163,8 +163,8 @@
   <!-- ВЕРХНЯЯ ПАНЕЛЬ -->
   <header class="sticky top-0 z-30 bg-slate-950/95 backdrop-blur border-b border-slate-800 px-3 pt-1.5 pb-2.5">
     <div class="flex items-center justify-between text-[11px] font-mono text-slate-400 mb-1.5 px-1">
-      <span id="appVersion" class="text-sky-400 font-bold">v0.40</span>
-      <span id="jsStatus" class="text-emerald-400">SYSTEM: READY (VERIFIED KINEMATICS v0.40)</span>
+      <span id="appVersion" class="text-sky-400 font-bold">v0.41</span>
+      <span id="jsStatus" class="text-emerald-400">SYSTEM: READY (PLATFORM DIRECTION FIX)</span>
     </div>
 
     <div class="flex items-center justify-between gap-2">
@@ -835,7 +835,7 @@
       };
 
       try {
-        const saved = localStorage.getItem("lego_rubik_cfg_v040");
+        const saved = localStorage.getItem("lego_rubik_cfg_v041");
         if (saved) Object.assign(state.config, JSON.parse(saved));
       } catch (e) {}
 
@@ -843,7 +843,7 @@
 
       function saveConfig() {
         try {
-          localStorage.setItem("lego_rubik_cfg_v040", JSON.stringify(state.config));
+          localStorage.setItem("lego_rubik_cfg_v041", JSON.stringify(state.config));
         } catch (e) {}
       }
 
@@ -1314,14 +1314,14 @@
       window.releaseClawB = () => rotateMotorDegrees(PORTS.B, -state.config.degB, state.config.spdB, state.config.invB);
 
       // Поворот площадки C: +1 = вправо (+90°), -1 = влево (-90°), +2 = 180°
+      // При invC = true инвертирует направление мотора так, чтобы +1 крутило строго вправо (+90°)
       window.rotatePlatformC = async (quarterTurns) => {
         state.emergencyStop = false;
-        const effectiveTurns = state.config.invC ? -quarterTurns : quarterTurns;
-        const baseDeg = effectiveTurns * state.config.calib90C * state.config.gearC;
-        const backlash = effectiveTurns >= 0 ? state.config.backlashC : -state.config.backlashC;
-        await rotateMotorDegrees(PORTS.C, baseDeg + backlash, state.config.spdC, false);
+        const baseDeg = quarterTurns * state.config.calib90C * state.config.gearC;
+        const backlash = quarterTurns >= 0 ? state.config.backlashC : -state.config.backlashC;
+        await rotateMotorDegrees(PORTS.C, baseDeg + backlash, state.config.spdC, state.config.invC);
         if (state.config.backlashC > 0) {
-          await rotateMotorDegrees(PORTS.C, -backlash, Math.max(25, state.config.spdC - 15), false);
+          await rotateMotorDegrees(PORTS.C, -backlash, Math.max(25, state.config.spdC - 15), state.config.invC);
         }
       };
 
@@ -2722,4 +2722,4 @@
   </script>
 </body>
 </html>
-<!-- LEGO Boost Rubik's Cube Solver v0.40 -->
+<!-- LEGO Boost Rubik's Cube Solver v0.41 -->
