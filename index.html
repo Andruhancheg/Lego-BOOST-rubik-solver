@@ -1,10 +1,10 @@
-<!-- LEGO Boost Rubik's Cube Solver v0.41 -->
+<!-- LEGO Boost Rubik's Cube Solver v0.42 -->
 <!DOCTYPE html>
 <html lang="ru">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>LEGO Boost Rubik's Cube Solver v0.41</title>
+  <title>LEGO Boost Rubik's Cube Solver v0.42</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     body {
@@ -163,8 +163,8 @@
   <!-- ВЕРХНЯЯ ПАНЕЛЬ -->
   <header class="sticky top-0 z-30 bg-slate-950/95 backdrop-blur border-b border-slate-800 px-3 pt-1.5 pb-2.5">
     <div class="flex items-center justify-between text-[11px] font-mono text-slate-400 mb-1.5 px-1">
-      <span id="appVersion" class="text-sky-400 font-bold">v0.41</span>
-      <span id="jsStatus" class="text-emerald-400">SYSTEM: READY (PLATFORM DIRECTION FIX)</span>
+      <span id="appVersion" class="text-sky-400 font-bold">v0.42</span>
+      <span id="jsStatus" class="text-emerald-400">SYSTEM: READY (3D SIMULATOR VERIFIED)</span>
     </div>
 
     <div class="flex items-center justify-between gap-2">
@@ -430,6 +430,7 @@
           <div id="autoProgressBar" class="h-full bg-emerald-500 transition-all duration-300" style="width: 0%"></div>
         </div>
         <div id="solveMovesDisplay" class="mt-2 text-[11px] font-mono text-slate-400 break-words hidden"></div>
+        <div id="simVerifyBadge" class="mt-1 text-[11px] font-mono text-emerald-400 hidden"></div>
       </div>
 
       <!-- Монитор шагов сборки -->
@@ -835,7 +836,7 @@
       };
 
       try {
-        const saved = localStorage.getItem("lego_rubik_cfg_v041");
+        const saved = localStorage.getItem("lego_rubik_cfg_v042");
         if (saved) Object.assign(state.config, JSON.parse(saved));
       } catch (e) {}
 
@@ -843,7 +844,7 @@
 
       function saveConfig() {
         try {
-          localStorage.setItem("lego_rubik_cfg_v041", JSON.stringify(state.config));
+          localStorage.setItem("lego_rubik_cfg_v042", JSON.stringify(state.config));
         } catch (e) {}
       }
 
@@ -1313,15 +1314,19 @@
       window.clampClawB = () => rotateMotorDegrees(PORTS.B, state.config.degB, state.config.spdB, state.config.invB);
       window.releaseClawB = () => rotateMotorDegrees(PORTS.B, -state.config.degB, state.config.spdB, state.config.invB);
 
-      // Поворот площадки C: +1 = вправо (+90°), -1 = влево (-90°), +2 = 180°
-      // При invC = true инвертирует направление мотора так, чтобы +1 крутило строго вправо (+90°)
+      // Поворот площадки C:
+      // +1 = вправо (+90° по часовой стрелке сверху)
+      // -1 = влево (-90° против часовой стрелки сверху)
+      // +2 = 180°
+      // При invC = true физически реверсирует направление мотора, поэтому +1 всегда крутит вправо, а -1 влево
       window.rotatePlatformC = async (quarterTurns) => {
         state.emergencyStop = false;
-        const baseDeg = quarterTurns * state.config.calib90C * state.config.gearC;
-        const backlash = quarterTurns >= 0 ? state.config.backlashC : -state.config.backlashC;
-        await rotateMotorDegrees(PORTS.C, baseDeg + backlash, state.config.spdC, state.config.invC);
+        const physicalTurns = state.config.invC ? -quarterTurns : quarterTurns;
+        const baseDeg = physicalTurns * state.config.calib90C * state.config.gearC;
+        const backlash = physicalTurns >= 0 ? state.config.backlashC : -state.config.backlashC;
+        await rotateMotorDegrees(PORTS.C, baseDeg + backlash, state.config.spdC, false);
         if (state.config.backlashC > 0) {
-          await rotateMotorDegrees(PORTS.C, -backlash, Math.max(25, state.config.spdC - 15), state.config.invC);
+          await rotateMotorDegrees(PORTS.C, -backlash, Math.max(25, state.config.spdC - 15), false);
         }
       };
 
@@ -2092,6 +2097,15 @@
         };
       }
 
+      // Поворот платформы вправо (+1, по часовой стрелке сверху): F -> R -> B -> L -> F
+      function simTurnRight90(o) {
+        return { U: o.U, D: o.D, R: o.F, B: o.R, L: o.B, F: o.L };
+      }
+      // Поворот платформы влево (-1, против часовой стрелки сверху): F -> L -> B -> R -> F
+      function simTurnLeft90(o) {
+        return { U: o.U, D: o.D, L: o.F, B: o.L, R: o.B, F: o.R };
+      }
+
       // Точная кинематика сборки из положения после сканирования D:
       // сверху (U-слот) = D, снизу (D-слот) = U, спереди (F-слот) = R, слева (L-слот) = B, справа (R-слот) = F, сзади (B-слот) = L
       function buildRobotStepsFromMoves(moves) {
@@ -2103,15 +2117,6 @@
           R: "F",
           B: "L"
         };
-
-        // Поворот платформы вправо (+1, по часовой стрелке сверху): F -> R -> B -> L -> F
-        function simTurnRight90(o) {
-          return { U: o.U, D: o.D, R: o.F, B: o.R, L: o.B, F: o.L };
-        }
-        // Поворот платформы влево (-1, против часовой стрелки сверху): F -> L -> B -> R -> F
-        function simTurnLeft90(o) {
-          return { U: o.U, D: o.D, L: o.F, B: o.L, R: o.B, F: o.R };
-        }
 
         function findCurrentSlot(o, targetFace) {
           for (const slot of ["D", "B", "U", "F", "R", "L"]) {
@@ -2160,11 +2165,11 @@
           // 3. Клешня фиксирует два верхних слоя, площадка вращает нижнюю грань (D-слот):
           // поворот нижней грани по часовой стрелке (если смотреть снизу) = -turns платформы (сверху)
           const bottomQuarterTurns = turns === 2 ? 2 : -turns;
-          const angleLabel = bottomQuarterTurns === 2 ? "180°" : bottomQuarterTurns === -1 ? "-90°" : "+90°";
+          const dirLabel = bottomQuarterTurns === 2 ? "180°" : bottomQuarterTurns === -1 ? "влево -90°" : "вправо +90°";
           actions.push({ type: "clampB" });
           actions.push({ type: "rotateC", turns: bottomQuarterTurns });
           actions.push({ type: "releaseB" });
-          descParts.push(`зажать → поворот ${angleLabel} → разжать`);
+          descParts.push(`зажать → поворот ${dirLabel} → разжать`);
 
           return {
             index: idx + 1,
@@ -2174,6 +2179,43 @@
             actions
           };
         });
+      }
+
+      // Математическая самопроверка всего плана робот-действий на виртуальном 3D-кубе
+      function verifyFullSolvePlan(canonNet, steps) {
+        let simCube = cloneNet(canonNet);
+        let ori = { U: "D", D: "U", F: "R", L: "B", R: "F", B: "L" };
+        let clamped = false;
+
+        for (const step of steps) {
+          for (const act of step.actions) {
+            if (act.type === "clampB") {
+              clamped = true;
+            } else if (act.type === "releaseB") {
+              clamped = false;
+            } else if (act.type === "flipA") {
+              if (clamped) return { ok: false, reason: "Ошибка: толкатель при зажатой клешне" };
+              ori = simPushFlip(ori);
+            } else if (act.type === "rotateC") {
+              if (!clamped) {
+                const t = ((act.turns % 4) + 4) % 4;
+                for (let k = 0; k < t; k++) ori = simTurnRight90(ori);
+              } else {
+                // Клешня зажата: платформа вращает нижнюю грань (ori.D)
+                // Поворот платформы +1 (вправо сверху) = поворот нижней грани против часовой (-1 снизу)
+                const bottomFace = ori.D;
+                const bottomCwCount = (((-act.turns) % 4) + 4) % 4;
+                for (let k = 0; k < bottomCwCount; k++) {
+                  simCube = applyBasicMove(simCube, bottomFace);
+                }
+              }
+            }
+          }
+        }
+        return {
+          ok: isSolved(simCube),
+          reason: isSolved(simCube) ? "OK" : "После симуляции всех шагов кубик не сошелся"
+        };
       }
 
       function renderStepsMonitor() {
@@ -2208,6 +2250,7 @@
 
       function updatePlannedStepsFromCube() {
         const movesBox = $("solveMovesDisplay");
+        const simBadge = $("simVerifyBadge");
         const report = getValidationReport(state.cubeNet);
         if (!report.valid) {
           state.plannedSteps = [];
@@ -2216,6 +2259,7 @@
             movesBox.classList.remove("hidden");
             movesBox.textContent = "Проверка развертки: " + report.reason;
           }
+          if (simBadge) simBadge.classList.add("hidden");
           return;
         }
 
@@ -2227,6 +2271,7 @@
             movesBox.classList.remove("hidden");
             movesBox.textContent = "Кубик уже собран!";
           }
+          if (simBadge) simBadge.classList.add("hidden");
           return;
         }
 
@@ -2234,11 +2279,19 @@
         state.plannedSteps = buildRobotStepsFromMoves(moves);
         renderStepsMonitor();
 
+        const simCheck = verifyFullSolvePlan(resolved.canonNet, state.plannedSteps);
         if (movesBox) {
           movesBox.classList.remove("hidden");
           movesBox.textContent = `Алгоритм Коцембы (${moves.length} ходов): ${moves.join(" ")}`;
         }
-        logMsg(`Рассчитан план сборки: ${state.plannedSteps.length} шагов (${moves.join(" ")})`);
+        if (simBadge) {
+          simBadge.classList.remove("hidden", "text-emerald-400", "text-rose-400");
+          simBadge.classList.add(simCheck.ok ? "text-emerald-400" : "text-rose-400");
+          simBadge.textContent = simCheck.ok
+            ? `✓ Симулятор механики: все ${state.plannedSteps.length} шагов проверены, кубик собирается в 100%`
+            : `✗ Ошибка симуляции: ${simCheck.reason}`;
+        }
+        logMsg(`Рассчитан план сборки: ${state.plannedSteps.length} шагов (${moves.join(" ")}) | Симулятор: ${simCheck.reason}`);
       }
 
       window.rotateSelectedFace = function (dir) {
@@ -2406,6 +2459,8 @@
         renderStepsMonitor();
         const movesBox = $("solveMovesDisplay");
         if (movesBox) movesBox.classList.add("hidden");
+        const simBadge = $("simVerifyBadge");
+        if (simBadge) simBadge.classList.add("hidden");
       };
 
       // ЗАКРЕПЛЕННАЯ функция отрисовки 2D-сетки и 3D-модели (не изменять)
@@ -2722,4 +2777,4 @@
   </script>
 </body>
 </html>
-<!-- LEGO Boost Rubik's Cube Solver v0.41 -->
+<!-- LEGO Boost Rubik's Cube Solver v0.42 -->
