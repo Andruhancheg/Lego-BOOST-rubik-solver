@@ -1,10 +1,10 @@
-<!-- LEGO Boost Rubik's Cube Solver v0.44 -->
+<!-- LEGO Boost Rubik's Cube Solver v0.45 -->
 <!DOCTYPE html>
 <html lang="ru">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>LEGO Boost Rubik's Cube Solver v0.44</title>
+  <title>LEGO Boost Rubik's Cube Solver v0.45</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     body {
@@ -163,8 +163,8 @@
   <!-- ВЕРХНЯЯ ПАНЕЛЬ -->
   <header class="sticky top-0 z-30 bg-slate-950/95 backdrop-blur border-b border-slate-800 px-3 pt-1.5 pb-2.5">
     <div class="flex items-center justify-between text-[11px] font-mono text-slate-400 mb-1.5 px-1">
-      <span id="appVersion" class="text-sky-400 font-bold">v0.44</span>
-      <span id="jsStatus" class="text-emerald-400">SYSTEM: READY (FIXED C-TURN &amp; SIMULATOR)</span>
+      <span id="appVersion" class="text-sky-400 font-bold">v0.45</span>
+      <span id="jsStatus" class="text-emerald-400">SYSTEM: READY (INV_C DEFAULT OFF + SIMULATOR)</span>
     </div>
 
     <div class="flex items-center justify-between gap-2">
@@ -558,7 +558,7 @@
             <h3 class="text-sm font-bold text-white mt-1">Вращение площадки (точность)</h3>
           </div>
           <label class="flex items-center gap-1.5 text-xs text-slate-300">
-            <input id="invC" type="checkbox" checked class="accent-sky-500" />
+            <input id="invC" type="checkbox" class="accent-sky-500" />
             Инверсия
           </label>
         </div>
@@ -771,7 +771,7 @@
       function mapMoveRtoF(m) {
         return {
           U: rot90CCWArr(m.U),
-          D: rot90CWArr(m.D),
+          D: rot90CCWArr(m.D),
           F: m.R.slice(),
           R: m.B.slice(),
           B: m.L.slice(),
@@ -830,13 +830,13 @@
         config: {
           invA: true, degA: 85, spdA: 85,
           invB: true, degB: 85, spdB: 25,
-          invC: true, gearC: 1, calib90C: 90, backlashC: 20, spdC: 25,
+          invC: false, gearC: 1, calib90C: 90, backlashC: 20, spdC: 25,
           camRotOffset: 0
         }
       };
 
       try {
-        const saved = localStorage.getItem("lego_rubik_cfg_v044");
+        const saved = localStorage.getItem("lego_rubik_cfg_v045");
         if (saved) Object.assign(state.config, JSON.parse(saved));
       } catch (e) {}
 
@@ -844,7 +844,7 @@
 
       function saveConfig() {
         try {
-          localStorage.setItem("lego_rubik_cfg_v044", JSON.stringify(state.config));
+          localStorage.setItem("lego_rubik_cfg_v045", JSON.stringify(state.config));
         } catch (e) {}
       }
 
@@ -1314,10 +1314,6 @@
       window.clampClawB = () => rotateMotorDegrees(PORTS.B, state.config.degB, state.config.spdB, state.config.invB);
       window.releaseClawB = () => rotateMotorDegrees(PORTS.B, -state.config.degB, state.config.spdB, state.config.invB);
 
-      // Поворот площадки C:
-      // +1 = вправо (+90° по часовой стрелке сверху)
-      // -1 = влево (-90° против часовой стрелки сверху)
-      // +2 = 180°
       window.rotatePlatformC = async (quarterTurns) => {
         state.emergencyStop = false;
         const baseDeg = quarterTurns * state.config.calib90C * state.config.gearC;
@@ -2160,8 +2156,7 @@
             ori = simPushFlip(simPushFlip(ori));
           }
 
-          // 3. Клешня фиксирует два верхних слоя, площадка вращает нижнюю грань (D-слот):
-          // поворот платформы влево (-1) сверху = +1 по часовой стрелке, если смотреть на нижнюю грань снизу
+          // 3. Клешня фиксирует два верхних слоя, площадка вращает нижнюю грань (D-слот)
           const bottomQuarterTurns = turns === 2 ? 2 : -turns;
           const angleLabel = bottomQuarterTurns === 2 ? "180°" : bottomQuarterTurns === -1 ? "влево -90°" : "вправо +90°";
           actions.push({ type: "clampB" });
@@ -2199,8 +2194,6 @@
                 const t = ((act.turns % 4) + 4) % 4;
                 for (let k = 0; k < t; k++) ori = simTurnRight90(ori);
               } else {
-                // Клешня зажата: платформа вращает нижнюю грань (ori.D).
-                // act.turns = -1 (влево сверху) соответствует +1 повороту нижней грани по часовой снизу.
                 const bottomFace = ori.D;
                 const bottomCwCount = (((-act.turns) % 4) + 4) % 4;
                 for (let k = 0; k < bottomCwCount; k++) {
@@ -2775,4 +2768,4 @@
   </script>
 </body>
 </html>
-<!-- LEGO Boost Rubik's Cube Solver v0.44 -->
+<!-- LEGO Boost Rubik's Cube Solver v0.45 -->
