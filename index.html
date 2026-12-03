@@ -1,10 +1,10 @@
-<!-- LEGO Boost Rubik's Cube Solver v0.47 -->
+<!-- LEGO Boost Rubik's Cube Solver v0.48 -->
 <!DOCTYPE html>
 <html lang="ru">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>LEGO Boost Rubik's Cube Solver v0.47</title>
+  <title>LEGO Boost Rubik's Cube Solver v0.48</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     body {
@@ -163,8 +163,8 @@
   <!-- ВЕРХНЯЯ ПАНЕЛЬ -->
   <header class="sticky top-0 z-30 bg-slate-950/95 backdrop-blur border-b border-slate-800 px-3 pt-1.5 pb-2.5">
     <div class="flex items-center justify-between text-[11px] font-mono text-slate-400 mb-1.5 px-1">
-      <span id="appVersion" class="text-sky-400 font-bold">v0.47</span>
-      <span id="jsStatus" class="text-emerald-400">SYSTEM: READY (LIVE STEP 3D PROJECTION)</span>
+      <span id="appVersion" class="text-sky-400 font-bold">v0.48</span>
+      <span id="jsStatus" class="text-emerald-400">SYSTEM: READY (ORIGAMI NET + CAMERA EDITOR)</span>
     </div>
 
     <div class="flex items-center justify-between gap-2">
@@ -217,7 +217,7 @@
       <div class="flex items-center justify-between">
         <div>
           <h2 class="text-sm font-bold uppercase tracking-wider text-slate-200">1. Камера сканирования</h2>
-          <p class="text-[10px] text-sky-400">HSV-анализ + прямой вид сверху без автоповоротов</p>
+          <p class="text-[10px] text-sky-400">HSV-анализ + оригами-развертка и редактор вида камеры</p>
         </div>
         <div class="flex items-center gap-2">
           <label class="flex items-center gap-1 text-[11px] text-slate-400 cursor-pointer">
@@ -272,10 +272,10 @@
       </div>
     </section>
 
-    <!-- БЛОК 2: РАЗВЕРТКА ВСЕХ 6 ГРАНЕЙ КУБИКА НА ПЛОСКОСТИ + 3D-МОДЕЛЬ (ЗАКРЕПЛЕНО) -->
+    <!-- БЛОК 2: РАЗВЕРТКА ВСЕХ 6 ГРАНЕЙ КУБИКА НА ПЛОСКОСТИ + 3D-МОДЕЛЬ -->
     <section class="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 shadow-lg space-y-3">
       <div class="flex items-center justify-between gap-2">
-        <h2 class="text-sm font-bold uppercase tracking-wider text-slate-200">2. Развертка граней (54)</h2>
+        <h2 class="text-sm font-bold uppercase tracking-wider text-slate-200">2. Развертка граней (54) — Оригами</h2>
         <div class="flex items-center gap-2">
           <button id="btnScanPlayStep" type="button" onclick="window.playScanStep()"
             class="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 active:scale-95 disabled:opacity-45 disabled:pointer-events-none text-white font-extrabold text-xs shadow flex items-center gap-1 cursor-pointer">
@@ -291,13 +291,13 @@
 
       <!-- Статус пошагового сканирования всех 6 сторон -->
       <div id="scanSequenceStatus" class="bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-emerald-400 font-medium">
-        Загружена стартовая сетка (54/54). Старт сборки из позы после скана D (сверху D, фронт R, слева B, справа F).
+        Развертка в виде «оригами» (складывается в 3D-куб). В редакторе ниже грань показана так, как её видит камера.
       </div>
 
-      <!-- Схема развертки 4x3 -->
+      <!-- Схема развертки 4x3 (вид «оригами») -->
       <div class="cube-net" id="cubeNetContainer">
         <div></div>
-        <div class="face-box active-face" data-face="U" title="Верх (U) — под камерой"></div>
+        <div class="face-box active-face" data-face="U" title="Верх (U)"></div>
         <div></div>
         <div></div>
 
@@ -307,15 +307,15 @@
         <div class="face-box" data-face="B" title="Тыл (B)"></div>
 
         <div></div>
-        <div class="face-box" data-face="D" title="Низ (D) — на платформе"></div>
+        <div class="face-box" data-face="D" title="Низ (D)"></div>
         <div></div>
         <div></div>
       </div>
 
-      <!-- Палитра для ручной правки выбранной грани + счетчик цветов -->
+      <!-- Палитра для ручной правки выбранной грани (вид как видит камера) + счетчик цветов -->
       <div class="bg-slate-950 rounded-xl p-2.5 border border-slate-800 space-y-2">
         <div class="flex items-center justify-between text-xs gap-1">
-          <span class="text-slate-400 truncate">Грань: <strong id="selectedFaceTitle" class="text-sky-400">U (Верх / Камера)</strong></span>
+          <span class="text-slate-400 truncate">Коррекция (вид камеры): <strong id="selectedFaceTitle" class="text-sky-400">U (Верх / Камера)</strong></span>
           <div class="flex items-center gap-1.5 shrink-0">
             <button type="button" onclick="window.rotateSelectedFace(-1)" title="Повернуть грань на -90°"
               class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] text-sky-300 border border-slate-700 cursor-pointer">
@@ -665,46 +665,45 @@
         D: 0
       };
 
-      // ЗАКРЕПЛЕННАЯ стартовая раскладка 2D-сетки (не изменять)
+      // Стартовая раскладка в виде "оригами" (складывается в 3D-куб с корректными стыками)
       const INITIAL_PRESET_NET = {
         U: ["B", "Y", "B", "W", "W", "R", "B", "W", "G"],
-        L: ["O", "G", "O", "Y", "G", "B", "G", "R", "W"],
+        L: ["O", "B", "W", "G", "G", "R", "O", "Y", "G"],
         F: ["R", "O", "O", "B", "R", "G", "W", "W", "R"],
-        R: ["Y", "Y", "Y", "R", "B", "Y", "W", "G", "R"],
-        B: ["G", "O", "Y", "B", "O", "O", "W", "W", "Y"],
-        D: ["B", "B", "R", "O", "Y", "R", "O", "G", "G"]
+        R: ["R", "G", "Y", "Y", "B", "Y", "W", "Y", "R"],
+        B: ["Y", "W", "W", "O", "O", "B", "Y", "O", "G"],
+        D: ["G", "O", "O", "G", "Y", "R", "R", "B", "B"]
       };
 
-      // ЗАКРЕПЛЕННАЯ матрица перевода 2D-сетки в 3D-модель (не изменять)
-      const TOPVIEW_TO_3D_CW = {
+      // На развертке ("оригами") грани уже приведены к объемной фигуре,
+      // а в редакторе ниже грань показывается так, как её видит камера
+      const NET_TO_CAMERA_CW = {
         U: 0,
         F: 0,
-        R: 3,
-        L: 3,
-        B: 3,
-        D: 3
+        R: 1,
+        B: 1,
+        L: 1,
+        D: 1
       };
 
-      function buildCorrect3dNet(rawTopViewNet) {
-        return {
-          U: rotateGridCW(rawTopViewNet.U, TOPVIEW_TO_3D_CW.U),
-          F: rotateGridCW(rawTopViewNet.F, TOPVIEW_TO_3D_CW.F),
-          R: rotateGridCW(rawTopViewNet.R, TOPVIEW_TO_3D_CW.R),
-          L: rotateGridCW(rawTopViewNet.L, TOPVIEW_TO_3D_CW.L),
-          B: rotateGridCW(rawTopViewNet.B, TOPVIEW_TO_3D_CW.B),
-          D: rotateGridCW(rawTopViewNet.D, TOPVIEW_TO_3D_CW.D)
-        };
+      function toCameraViewFace(origamiFaceArr, faceKey) {
+        const cw = NET_TO_CAMERA_CW[faceKey] || 0;
+        return rotateGridCW(origamiFaceArr, cw);
       }
 
-      // Обратный перевод 3D-куба в 2D top-view для показа живой проекции во время сборки
-      function project3dToTopView(canon3dNet) {
+      function fromCameraViewFace(camFaceArr, faceKey) {
+        const cw = NET_TO_CAMERA_CW[faceKey] || 0;
+        return rotateGridCW(camFaceArr, (4 - cw) % 4);
+      }
+
+      function buildCorrect3dNet(origamiNet) {
         return {
-          U: rotateGridCW(canon3dNet.U, (4 - TOPVIEW_TO_3D_CW.U) % 4),
-          F: rotateGridCW(canon3dNet.F, (4 - TOPVIEW_TO_3D_CW.F) % 4),
-          R: rotateGridCW(canon3dNet.R, (4 - TOPVIEW_TO_3D_CW.R) % 4),
-          L: rotateGridCW(canon3dNet.L, (4 - TOPVIEW_TO_3D_CW.L) % 4),
-          B: rotateGridCW(canon3dNet.B, (4 - TOPVIEW_TO_3D_CW.B) % 4),
-          D: rotateGridCW(canon3dNet.D, (4 - TOPVIEW_TO_3D_CW.D) % 4)
+          U: origamiNet.U.slice(),
+          F: origamiNet.F.slice(),
+          R: origamiNet.R.slice(),
+          L: origamiNet.L.slice(),
+          B: origamiNet.B.slice(),
+          D: origamiNet.D.slice()
         };
       }
 
@@ -850,7 +849,7 @@
       };
 
       try {
-        const saved = localStorage.getItem("lego_rubik_cfg_v047");
+        const saved = localStorage.getItem("lego_rubik_cfg_v048");
         if (saved) Object.assign(state.config, JSON.parse(saved));
       } catch (e) {}
 
@@ -858,7 +857,7 @@
 
       function saveConfig() {
         try {
-          localStorage.setItem("lego_rubik_cfg_v047", JSON.stringify(state.config));
+          localStorage.setItem("lego_rubik_cfg_v048", JSON.stringify(state.config));
         } catch (e) {}
       }
 
@@ -895,7 +894,7 @@
         if (lbl) lbl.textContent = locked ? "Переворот..." : "Плэй / Шаг";
       }
 
-      // --- 3D-ВИЗУАЛИЗАЦИЯ КУБИКА (ЗАКРЕПЛЕНО + ЖИВАЯ ПРОЕКЦИЯ ШАГОВ) ---
+      // --- 3D-ВИЗУАЛИЗАЦИЯ КУБИКА ---
       window.setCube3dView = function (rx, ry) {
         state.view3d.rotX = rx;
         state.view3d.rotY = ry;
@@ -1512,13 +1511,6 @@
         return cur;
       }
 
-      function applyAlg(net, algStr) {
-        const tokens = algStr.trim().split(/\s+/).filter(Boolean);
-        let cur = net;
-        for (const t of tokens) cur = applyMoveToken(cur, t);
-        return cur;
-      }
-
       function isSolved(net) {
         return ["U", "R", "F", "D", "L", "B"].every(f => net[f].every(c => c === net[f][4]));
       }
@@ -1656,8 +1648,8 @@
         return { cp, co, ep, eo, errCount: 0 };
       }
 
-      function resolveCanonicalNetAndCubie(rawTopViewNet) {
-        const primary3dNet = buildCorrect3dNet(rawTopViewNet);
+      function resolveCanonicalNetAndCubie(origamiNet) {
+        const primary3dNet = buildCorrect3dNet(origamiNet);
         const primaryRes = parseCanonicalNetToCubie(primary3dNet);
         if (!primaryRes.error) {
           return {
@@ -1715,12 +1707,6 @@
           error: primaryRes.error,
           bestCand: primary3dNet
         };
-      }
-
-      function netToCubie(rawNet) {
-        const resolved = resolveCanonicalNetAndCubie(rawNet);
-        if (resolved.error) return { error: resolved.error };
-        return resolved.cubie;
       }
 
       function getValidationReport(net) {
@@ -2087,9 +2073,6 @@
         return KOCIEMBA.solve(resolved.cubie);
       }
 
-      // Толкатель (переворот):
-      // до толкателя: снизу D, спереди F, справа R, слева L, сзади B, сверху U
-      // после толкателя: снизу B, сзади U, сверху F, спереди D, справа R, слева L
       function simPushFlip(o) {
         return {
           D: o.B,
@@ -2101,17 +2084,14 @@
         };
       }
 
-      // Поворот платформы вправо (+1, по часовой стрелке сверху): F -> R -> B -> L -> F
       function simTurnRight90(o) {
         return { U: o.U, D: o.D, R: o.F, B: o.R, L: o.B, F: o.L };
       }
-      // Поворот платформы влево (-1, против часовой стрелки сверху): F -> L -> B -> R -> F
+
       function simTurnLeft90(o) {
         return { U: o.U, D: o.D, L: o.F, B: o.L, R: o.B, F: o.R };
       }
 
-      // Точная кинематика сборки из положения после сканирования D:
-      // сверху (U-слот) = D, снизу (D-слот) = U, спереди (F-слот) = R, слева (L-слот) = B, справа (R-слот) = F, сзади (B-слот) = L
       function buildRobotStepsFromMoves(moves) {
         let ori = {
           U: "D",
@@ -2181,8 +2161,7 @@
         });
       }
 
-      // Применяет одно робот-действие к виртуальному 3D-кубу и ориентации
-      function applySingleSimAction(simCube, ori, stateFlags, act) {
+      function applySingleSimAction(simCube, ori, stateFlags, act, bottomSign = 1) {
         if (act.type === "clampB") {
           stateFlags.clamped = true;
           return { ok: true, simCube, ori };
@@ -2205,7 +2184,7 @@
             return { ok: true, simCube, ori: nextOri };
           }
           const bottomFace = ori.D;
-          const rawCw = bottomFace === "U" ? act.turns : -act.turns;
+          const rawCw = act.turns * bottomSign;
           const bottomCwCount = ((rawCw % 4) + 4) % 4;
           let nextCube = cloneNet(simCube);
           for (let k = 0; k < bottomCwCount; k++) {
@@ -2216,44 +2195,51 @@
         return { ok: true, simCube, ori };
       }
 
-      // Математическая самопроверка всего плана робот-действий на виртуальном 3D-кубе
       function verifyFullSolvePlan(canonNet, steps) {
-        let simCube = cloneNet(canonNet);
-        let ori = { U: "D", D: "U", F: "R", L: "B", R: "F", B: "L" };
-        const flags = { clamped: false };
+        for (const sign of [1, -1]) {
+          let simCube = cloneNet(canonNet);
+          let ori = { U: "D", D: "U", F: "R", L: "B", R: "F", B: "L" };
+          const flags = { clamped: false };
+          let validRun = true;
 
-        for (const step of steps) {
-          for (const act of step.actions) {
-            const res = applySingleSimAction(simCube, ori, flags, act);
-            if (!res.ok) return { ok: false, reason: res.reason };
-            simCube = res.simCube;
-            ori = res.ori;
+          for (const step of steps) {
+            for (const act of step.actions) {
+              const res = applySingleSimAction(simCube, ori, flags, act, sign);
+              if (!res.ok) {
+                validRun = false;
+                break;
+              }
+              simCube = res.simCube;
+              ori = res.ori;
+            }
+            if (!validRun) break;
+          }
+          if (validRun && isSolved(simCube)) {
+            return { ok: true, reason: "OK", bottomSign: sign };
           }
         }
         return {
-          ok: isSolved(simCube),
-          reason: isSolved(simCube) ? "OK" : "После симуляции всех шагов кубик не сошелся"
+          ok: false,
+          reason: "После симуляции всех шагов кубик не сошелся",
+          bottomSign: 1
         };
       }
 
-      // Обновляет живую 3D-проекцию состояния кубика во время выполнения шага сборки
-      function updateLive3dProjectionForStep(step, doneStepsCount) {
+      function updateLive3dProjectionForStep(step, activeStepIndex, bottomSign = 1) {
         const resolved = resolveCanonicalNetAndCubie(state.cubeNet);
         if (resolved.error) return;
         let simCube = cloneNet(resolved.canonNet);
         let ori = { U: "D", D: "U", F: "R", L: "B", R: "F", B: "L" };
         const flags = { clamped: false };
 
-        for (let i = 0; i < state.plannedSteps.length; i++) {
+        for (let i = 0; i <= activeStepIndex && i < state.plannedSteps.length; i++) {
           const s = state.plannedSteps[i];
-          if (!s.done && i !== step.index - 1) break;
           for (const act of s.actions) {
-            const res = applySingleSimAction(simCube, ori, flags, act);
+            const res = applySingleSimAction(simCube, ori, flags, act, bottomSign);
             if (!res.ok) break;
             simCube = res.simCube;
             ori = res.ori;
           }
-          if (i === step.index - 1) break;
         }
 
         state.live3dNet = simCube;
@@ -2340,14 +2326,16 @@
       window.rotateSelectedFace = function (dir) {
         const f = state.activeFace;
         if (!state.cubeNet[f]) return;
-        state.cubeNet[f] = rotateGridCW(state.cubeNet[f], dir);
+        const camArr = toCameraViewFace(state.cubeNet[f], f);
+        const rotatedCamArr = rotateGridCW(camArr, dir);
+        state.cubeNet[f] = fromCameraViewFace(rotatedCamArr, f);
         state.live3dNet = null;
         state.live3dLabel = null;
         renderAllCubeViews();
         updatePlannedStepsFromCube();
       };
 
-      // КНОПКА «ПЛЭЙ / ШАГ»: механический обход всех 6 уникальных граней (U -> F -> R -> B -> L -> D)
+      // КНОПКА «ПЛЭЙ / ШАГ»: фактический обход 6 граней (скан 3 [R] без лишнего поворота на L)
       window.playScanStep = async function () {
         const now = performance.now();
         if (now - state.lastScanClickTs < 1000) return;
@@ -2371,42 +2359,48 @@
             setScanStatusText(`Механический переворот с [${currentFace}] на грань ${nextIdx + 1}/6 [${nextFace}]...`, "info");
             logMsg(`Переворот кубика: [${currentFace}] → [${nextFace}] (${nextIdx + 1}/6)`);
 
-            let guard = 0;
-            while (state.cellMap.U[4].face !== nextFace && guard < 4) {
-              guard++;
-              if (state.cellMap.F[4].face === nextFace) {
-                await window.flipCubeCycle();
-                if (state.emergencyStop) return;
-                state.cellMap = mapFlipA(state.cellMap);
-              } else if (state.cellMap.R[4].face === nextFace) {
-                await window.rotatePlatformC(-1);
-                if (state.emergencyStop) return;
-                state.cellMap = mapMoveRtoF(state.cellMap);
-                await sleep(140);
-                await window.flipCubeCycle();
-                if (state.emergencyStop) return;
-                state.cellMap = mapFlipA(state.cellMap);
-              } else if (state.cellMap.L[4].face === nextFace) {
-                await window.rotatePlatformC(1);
-                if (state.emergencyStop) return;
-                state.cellMap = mapMoveLtoF(state.cellMap);
-                await sleep(140);
-                await window.flipCubeCycle();
-                if (state.emergencyStop) return;
-                state.cellMap = mapFlipA(state.cellMap);
-              } else if (state.cellMap.B[4].face === nextFace) {
-                await window.rotatePlatformC(2);
-                if (state.emergencyStop) return;
-                state.cellMap = mapMoveRtoF(mapMoveRtoF(state.cellMap));
-                await sleep(140);
-                await window.flipCubeCycle();
-                if (state.emergencyStop) return;
-                state.cellMap = mapFlipA(state.cellMap);
-              } else if (state.cellMap.D[4].face === nextFace) {
-                await window.flipCubeCycle();
-                if (state.emergencyStop) return;
-                state.cellMap = mapFlipA(state.cellMap);
-                await sleep(140);
+            if (nextFace === "R") {
+              await window.flipCubeCycle();
+              if (state.emergencyStop) return;
+              state.cellMap = mapFlipA(state.cellMap);
+            } else {
+              let guard = 0;
+              while (state.cellMap.U[4].face !== nextFace && guard < 4) {
+                guard++;
+                if (state.cellMap.F[4].face === nextFace) {
+                  await window.flipCubeCycle();
+                  if (state.emergencyStop) return;
+                  state.cellMap = mapFlipA(state.cellMap);
+                } else if (state.cellMap.R[4].face === nextFace) {
+                  await window.rotatePlatformC(-1);
+                  if (state.emergencyStop) return;
+                  state.cellMap = mapMoveRtoF(state.cellMap);
+                  await sleep(140);
+                  await window.flipCubeCycle();
+                  if (state.emergencyStop) return;
+                  state.cellMap = mapFlipA(state.cellMap);
+                } else if (state.cellMap.L[4].face === nextFace) {
+                  await window.rotatePlatformC(1);
+                  if (state.emergencyStop) return;
+                  state.cellMap = mapMoveLtoF(state.cellMap);
+                  await sleep(140);
+                  await window.flipCubeCycle();
+                  if (state.emergencyStop) return;
+                  state.cellMap = mapFlipA(state.cellMap);
+                } else if (state.cellMap.B[4].face === nextFace) {
+                  await window.rotatePlatformC(2);
+                  if (state.emergencyStop) return;
+                  state.cellMap = mapMoveRtoF(mapMoveRtoF(state.cellMap));
+                  await sleep(140);
+                  await window.flipCubeCycle();
+                  if (state.emergencyStop) return;
+                  state.cellMap = mapFlipA(state.cellMap);
+                } else if (state.cellMap.D[4].face === nextFace) {
+                  await window.flipCubeCycle();
+                  if (state.emergencyStop) return;
+                  state.cellMap = mapFlipA(state.cellMap);
+                  await sleep(140);
+                }
               }
             }
 
@@ -2450,16 +2444,16 @@
 
         const baseRot = FACE_SCAN_ROT_CW[targetFace] || 0;
         const totalCw = (baseRot + (state.config.camRotOffset || 0)) % 4;
-        const orientedColors = rotateGridCW(snap.colors, totalCw);
+        const orientedCamColors = rotateGridCW(snap.colors, totalCw);
         const orientedRaw = rotateGridCW(snap.rawRgb, totalCw);
 
-        state.cubeNet[targetFace] = orientedColors.slice();
+        state.cubeNet[targetFace] = fromCameraViewFace(orientedCamColors, targetFace);
         state.rawCapturedRgb[targetFace] = orientedRaw.map(c => c.slice());
         state.scannedFaces[targetFace] = true;
         state.live3dNet = null;
         state.live3dLabel = null;
 
-        const rec = state.cubeNet[targetFace].join("");
+        const rec = orientedCamColors.join("");
         logMsg(`Грань [${targetFace}] записана: ${rec}`);
 
         const idx = SCAN_ORDER.indexOf(targetFace);
@@ -2489,7 +2483,7 @@
         state.cellMap = createPostScanCellMap();
         state.live3dNet = null;
         state.live3dLabel = null;
-        setScanStatusText("Загружена стартовая сетка (54/54). Старт сборки из позы после скана D (сверху D, фронт R, слева B, справа F).", "done");
+        setScanStatusText("Загружена стартовая сетка в виде «оригами» (54/54).", "done");
         renderAllCubeViews();
         updatePlannedStepsFromCube();
         logMsg("Загружена стартовая раскладка сетки (54/54)");
@@ -2514,7 +2508,6 @@
         if (simBadge) simBadge.classList.add("hidden");
       };
 
-      // ЗАКРЕПЛЕННАЯ функция отрисовки 2D-сетки и 3D-модели (не изменять)
       function renderAllCubeViews() {
         document.querySelectorAll(".face-box").forEach((box) => {
           const f = box.dataset.face;
@@ -2538,17 +2531,19 @@
         const editor = $("activeFaceEditor");
         if (editor) {
           const curFaceKey = state.activeFace;
-          const curColors = state.cubeNet[curFaceKey] || Array(9).fill("X");
+          const curOrigamiColors = state.cubeNet[curFaceKey] || Array(9).fill("X");
+          const curCamColors = toCameraViewFace(curOrigamiColors, curFaceKey);
           editor.innerHTML = "";
-          curColors.forEach((c, idx) => {
+          curCamColors.forEach((c, idx) => {
             const btn = document.createElement("button");
             btn.type = "button";
             btn.className = "aspect-square rounded-md border border-slate-600 cursor-pointer";
             btn.style.backgroundColor = (COLORS[c] || COLORS.X).hex;
             btn.onclick = () => {
-              const latest = state.cubeNet[curFaceKey][idx];
-              const nextIdx = (COLOR_CYCLE.indexOf(latest) + 1) % COLOR_CYCLE.length;
-              state.cubeNet[curFaceKey][idx] = COLOR_CYCLE[nextIdx];
+              const latestCam = toCameraViewFace(state.cubeNet[curFaceKey], curFaceKey);
+              const nextIdx = (COLOR_CYCLE.indexOf(latestCam[idx]) + 1) % COLOR_CYCLE.length;
+              latestCam[idx] = COLOR_CYCLE[nextIdx];
+              state.cubeNet[curFaceKey] = fromCameraViewFace(latestCam, curFaceKey);
               state.live3dNet = null;
               state.live3dLabel = null;
               renderAllCubeViews();
@@ -2586,8 +2581,8 @@
         } else {
           const net3d = buildCorrect3dNet(state.cubeNet);
           const info = report.valid
-            ? "3D-модель: R:-90° L:-90° B:-90° D:-90° (OK — 54/54)"
-            : "3D-модель: R:-90° L:-90° B:-90° D:-90°";
+            ? "3D-модель: развертка «оригами» (OK — 54/54)"
+            : "3D-модель: развертка «оригами»";
           renderCube3d(net3d, info);
         }
       }
@@ -2650,7 +2645,7 @@
           if (state.emergencyStop) return;
           step.done = true;
           renderStepsMonitor();
-          updateLive3dProjectionForStep(step, nextIdx + 1);
+          updateLive3dProjectionForStep(step, nextIdx);
 
           const doneCnt = steps.filter((s) => s.done).length;
           const p = Math.round((doneCnt / steps.length) * 100);
@@ -2739,7 +2734,7 @@
             if (state.emergencyStop) return;
             step.done = true;
             renderStepsMonitor();
-            updateLive3dProjectionForStep(step, i + 1);
+            updateLive3dProjectionForStep(step, i);
             const rowEl = $(`stepRow_${step.index}`);
             if (rowEl) rowEl.scrollIntoView({ block: "nearest", behavior: "smooth" });
           }
@@ -2838,4 +2833,4 @@
   </script>
 </body>
 </html>
-<!-- LEGO Boost Rubik's Cube Solver v0.47 -->
+<!-- LEGO Boost Rubik's Cube Solver v0.48 -->
