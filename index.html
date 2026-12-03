@@ -2661,3 +2661,204 @@ body {
     state.steppingSingle = true;
     const step = steps[nextIdx];
     if (stage) stage.textContent = `Один шаг: ${step.label}`;
+    logMsg(`Выполнение одного шага: ${step.label}`);
+    updateLive3dProjectionForStep(step, nextIdx);
+
+    try {
+      for (const act of step.actions) {
+        if (state.emergencyStop) return;
+        await executeRobotAction(act);
+        await sleep(90);
+      }
+
+      if (state.emergencyStop) return;
+      step.done = true;
+      renderStepsMonitor();
+      updateLive3dProjectionForStep(step, nextIdx);
+
+      const doneCnt = steps.filter((s) => s.done).length;
+      const p = Math.round((doneCnt / steps.length) * 100);
+      if (pct) pct.textContent = p + "%";
+      if (bar) bar.style.width = p + "%";
+      if (stage) {
+        stage.textContent = doneCnt === steps.length
+          ? "Кубик собран!"
+          : `Выполнен шаг ${step.index}/${steps.length} (ожидание)`;
+      }
+
+      const rowEl = $(`stepRow_${step.index}`);
+      if (rowEl) rowEl.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    } finally {
+      state.steppingSingle = false;
+    }
+  };
+
+  window.runAutoSolvePipeline = async function () {
+    if (state.steppingSingle || state.scanningStepBusy) return;
+    if (state.autoSolving) {
+      if (state.isPaused) {
+        state.isPaused = false;
+        updatePlayPauseUI();
+      }
+      return;
+    }
+    state.emergencyStop = false;
+    state.isPaused = false;
+    state.autoSolving = true;
+    updatePlayPauseUI();
+
+    const stage = $("autoStageText");
+    const pct = $("autoPercentText");
+    const bar = $("autoProgressBar");
+
+    const setProgress = (p, text) => {
+      if (stage) stage.textContent = text;
+      if (pct) pct.textContent = p + "%";
+      if (bar) bar.style.width = p + "%";
+    };
+
+    try {
+      setProgress(10, "Проверка развертки кубика...");
+      await sleep(200);
+      if (state.emergencyStop) return;
+
+      const report = getValidationReport(state.cubeNet);
+      if (!report.valid) {
+        setProgress(0, "Ошибка: " + report.reason);
+        logMsg("Автосборка отменена: " + report.reason);
+        return;
+      }
+
+      if (!state.plannedSteps.length) {
+        updatePlannedStepsFromCube();
+      }
+
+      const steps = state.plannedSteps;
+      if (!steps.length) {
+        setProgress(100, "Кубик уже собран!");
+        return;
+      }
+
+      for (let i = 0; i < steps.length; i++) {
+        if (state.emergencyStop) return;
+        await waitWhilePaused();
+        if (state.emergencyStop) return;
+
+        const step = steps[i];
+        if (step.done) continue;
+
+        const p = 15 + Math.round(((i + 1) / steps.length) * 85);
+        setProgress(p, `Выполнение: ${step.label}`);
+        updateLive3dProjectionForStep(step, i);
+
+        for (const act of step.actions) {
+          if (state.emergencyStop) return;
+          await waitWhilePaused();
+          if (state.emergencyStop) return;
+
+          await executeRobotAction(act);
+          await sleep(90);
+        }
+
+        if (state.emergencyStop) return;
+        step.done = true;
+        renderStepsMonitor();
+        updateLive3dProjectionForStep(step, i);
+        const rowEl = $(`stepRow_${step.index}`);
+        if (rowEl) rowEl.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      }
+
+      if (!state.emergencyStop) {
+        setProgress(100, "Кубик собран!");
+        logMsg("Автосборка успешно завершена");
+      }
+    } finally {
+      state.autoSolving = false;
+      state.isPaused = false;
+      updatePlayPauseUI();
+    }
+  };
+
+  function syncSettingsUI() {
+    const bindCheck = (id, key) => {
+      const el = $(id);
+      if (!el) return;
+      el.checked = !!state.config[key];
+      el.onchange = () => { state.config[key] = el.checked; saveConfig(); };
+    };
+    const bindRange = (id, valId, key, suffix = "°") => {
+      const el = $(id);
+      const vEl = $(valId);
+      if (!el) return;
+      el.value = state.config[key];
+      if (vEl) vEl.textContent = state.config[key] + suffix;
+      el.oninput = () => {
+        state.config[key] = Number(el.value);
+        if (vEl) vEl.textContent = state.config[key] + suffix;
+        saveConfig();
+      };
+    };
+
+    bindCheck("invA", "invA");
+    bindRange("rangeDegA", "valDegA", "degA", "°");
+    bindRange("rangeSpdA", "valSpdA", "spdA", "%");
+
+    bindCheck("invB", "invB");
+    bindRange("rangeDegB", "valDegB", "degB", "°");
+    bindRange("rangeSpdB", "valSpdB", "spdB", "%");
+
+    bindCheck("invC", "invC");
+    bindRange("rangeCalib90C", "valCalib90C", "calib90C", "°");
+    bindRange("rangeBacklashC", "valBacklashC", "backlashC", "°");
+    bindRange("rangeSpdC", "valSpdC", "spdC", "%");
+
+    const gearEl = $("gearRatioC");
+    if (gearEl) {
+      gearEl.value = String(state.config.gearC);
+      gearEl.onchange = () => { state.config.gearC = Number(gearEl.value); saveConfig(); };
+    }
+
+    const camRotEl = $("camRotOffset");
+    if (camRotEl) {
+      camRotEl.value = String(state.config.camRotOffset || 0);
+      camRotEl.onchange = () => { state.config.camRotOffset = Number(camRotEl.value); saveConfig(); };
+    }
+  }
+
+  document.querySelectorAll(".face-box").forEach((box) => {
+    box.addEventListener("click", () => {
+      state.activeFace = box.dataset.face;
+      const idx = SCAN_ORDER.indexOf(state.activeFace);
+      if (idx !== -1) state.scanIndex = idx;
+      renderAllCubeViews();
+    });
+  });
+
+  document.querySelectorAll(".preset-a").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.config.degA = Number(btn.dataset.deg);
+      state.config.spdA = Number(btn.dataset.spd);
+      saveConfig();
+      syncSettingsUI();
+    });
+  });
+
+  document.querySelectorAll(".nudge-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const p = btn.dataset.port;
+      const d = Number(btn.dataset.delta);
+      if (p === "A") rotateMotorDegrees(PORTS.A, d, state.config.spdA, state.config.invA);
+      if (p === "B") rotateMotorDegrees(PORTS.B, d, state.config.spdB, state.config.invB);
+      if (p === "C") rotateMotorDegrees(PORTS.C, d * state.config.gearC, state.config.spdC, state.config.invC);
+    });
+  });
+
+  initCube3dDrag();
+  syncSettingsUI();
+  renderAllCubeViews();
+  updatePlannedStepsFromCube();
+  updatePlayPauseUI();
+})();
+</script>
+</body>
+</html>
