@@ -1,10 +1,10 @@
-<!-- LEGO Boost Rubik's Cube Solver v0.50 -->
+<!-- LEGO Boost Rubik's Cube Solver v0.51 -->
 <!DOCTYPE html>
 <html lang="ru">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>LEGO Boost Rubik's Cube Solver v0.50</title>
+  <title>LEGO Boost Rubik's Cube Solver v0.51</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     body {
@@ -163,8 +163,8 @@
   <!-- ВЕРХНЯЯ ПАНЕЛЬ -->
   <header class="sticky top-0 z-30 bg-slate-950/95 backdrop-blur border-b border-slate-800 px-3 pt-1.5 pb-2.5">
     <div class="flex items-center justify-between text-[11px] font-mono text-slate-400 mb-1.5 px-1">
-      <span id="appVersion" class="text-sky-400 font-bold">v0.50</span>
-      <span id="jsStatus" class="text-emerald-400">SYSTEM: READY (SIMULATOR ALIGNED v0.50)</span>
+      <span id="appVersion" class="text-sky-400 font-bold">v0.51</span>
+      <span id="jsStatus" class="text-emerald-400">SYSTEM: READY (SIMULATOR ALIGNED v0.51)</span>
     </div>
 
     <div class="flex items-center justify-between gap-2">
@@ -315,7 +315,10 @@
       <!-- Палитра для ручной правки выбранной грани (вид как видит камера) + счетчик цветов -->
       <div class="bg-slate-950 rounded-xl p-2.5 border border-slate-800 space-y-2">
         <div class="flex items-center justify-between text-xs gap-1">
-          <span class="text-slate-400 truncate">Коррекция (вид камеры): <strong id="selectedFaceTitle" class="text-sky-400">U (Верх / Камера)</strong></span>
+          <div class="flex items-center gap-1.5 min-w-0">
+            <span id="monitorCurrentFaceBadge" class="px-1.5 py-0.5 rounded bg-sky-500/20 border border-sky-500/40 font-mono text-[11px] font-bold text-sky-300 shrink-0">[D]</span>
+            <span class="text-slate-400 truncate">Монитор грани: <strong id="selectedFaceTitle" class="text-sky-400">D (Низ / Платформа)</strong></span>
+          </div>
           <div class="flex items-center gap-1.5 shrink-0">
             <button type="button" onclick="window.rotateSelectedFace(-1)" title="Повернуть грань на -90°"
               class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] text-sky-300 border border-slate-700 cursor-pointer">
@@ -468,8 +471,8 @@
 
         <div class="grid grid-cols-3 gap-1.5 text-xs">
           <button type="button" class="preset-a py-1.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700" data-deg="45" data-spd="95">Короткий (45°)</button>
-          <button type="button" class="preset-a py-1.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700" data-deg="55" data-spd="90">Средний (55°)</button>
-          <button type="button" class="preset-a py-1.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700" data-deg="85" data-spd="85">Полный (85°)</button>
+          <button type="button" class="preset-a py-1.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700" data-deg="55" data-spd="95">Средний (55°)</button>
+          <button type="button" class="preset-a py-1.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700" data-deg="85" data-spd="95">Полный (85°)</button>
         </div>
 
         <div class="space-y-2 text-xs">
@@ -483,9 +486,9 @@
           <div>
             <div class="flex justify-between text-slate-300 mb-1">
               <span>Скорость / Мощность:</span>
-              <span id="valSpdA" class="font-mono text-emerald-400 font-bold">85%</span>
+              <span id="valSpdA" class="font-mono text-emerald-400 font-bold">95%</span>
             </div>
-            <input id="rangeSpdA" type="range" min="30" max="100" step="5" value="85" class="w-full accent-emerald-500" />
+            <input id="rangeSpdA" type="range" min="30" max="100" step="5" value="95" class="w-full accent-emerald-500" />
           </div>
         </div>
 
@@ -820,7 +823,7 @@
         steppingSingle: false,
         scanningStepBusy: false,
         lastScanClickTs: 0,
-        scanIndex: 0,
+        scanIndex: 5,
         cellMap: createPostScanCellMap(),
         scannedFaces: { U: true, L: true, F: true, R: true, B: true, D: true },
         isPaused: false,
@@ -840,7 +843,7 @@
         live3dLabel: null,
         view3d: { rotX: -26, rotY: -34, dragging: false, lastX: 0, lastY: 0 },
         config: {
-          invA: true, degA: 85, spdA: 85,
+          invA: true, degA: 85, spdA: 95,
           invB: true, degB: 85, spdB: 25,
           invC: false, gearC: 1, calib90C: 90, backlashC: 20, spdC: 25,
           camRotOffset: 0
@@ -848,15 +851,18 @@
       };
 
       try {
-        const saved = localStorage.getItem("lego_rubik_cfg_v050");
+        const saved = localStorage.getItem("lego_rubik_cfg_v051");
         if (saved) Object.assign(state.config, JSON.parse(saved));
       } catch (e) {}
 
       state.config.degB = 85;
+      if (typeof state.config.spdA !== "number" || Number.isNaN(state.config.spdA)) {
+        state.config.spdA = 95;
+      }
 
       function saveConfig() {
         try {
-          localStorage.setItem("lego_rubik_cfg_v050", JSON.stringify(state.config));
+          localStorage.setItem("lego_rubik_cfg_v051", JSON.stringify(state.config));
         } catch (e) {}
       }
 
@@ -1460,7 +1466,20 @@
         return [arr[6], arr[3], arr[0], arr[7], arr[4], arr[1], arr[8], arr[5], arr[2]];
       }
 
-      function applyBasicMove(net, move) {
+      function rotFaceCCW(arr) {
+        return [arr[2], arr[5], arr[8], arr[1], arr[4], arr[7], arr[0], arr[3], arr[6]];
+      }
+
+      function applyBasicMove(net, move, dir = 1) {
+        const t = ((dir % 4) + 4) % 4;
+        let res = cloneNet(net);
+        for (let k = 0; k < t; k++) {
+          res = applySingleCWMove(res, move);
+        }
+        return res;
+      }
+
+      function applySingleCWMove(net, move) {
         const c = cloneNet(net);
         if (move === "U") {
           c.U = rotFaceCW(net.U);
@@ -1490,7 +1509,7 @@
           c.R = rotFaceCW(net.R);
           [c.U[2], c.U[5], c.U[8]] = [net.F[2], net.F[5], net.F[8]];
           [c.B[6], c.B[3], c.B[0]] = [net.U[2], net.U[5], net.U[8]];
-          [c.D[2], c.D[5], c.D[8]] = [net.B[6], net.B[3], net.B[0]];
+          [c.D[2], c.D[5], c.D[8]] = [net.B[6], c.B[3], c.B[0]];
           [c.F[2], c.F[5], c.F[8]] = [net.D[2], net.D[5], net.D[8]];
         } else if (move === "L") {
           c.L = rotFaceCW(net.L);
@@ -2064,6 +2083,26 @@
         return KOCIEMBA.solve(resolved.cubie);
       }
 
+      // --- КОРРЕКТНАЯ СИМУЛЯЦИЯ ЭТАПА 4 С УЧЕТОМ ПЕРЕХОДА СКАНИРОВАНИЯ U -> D И ВРАЩЕНИЯ КУБИКА ---
+      // В конце сканирования U -> F -> R -> B -> L -> D кубик перевернут так, что грань U оказалась внизу (D),
+      // а грань D — вверху (U), с поворотами вокруг вертикальной оси при переходах на R и D.
+      function getPostScanOrientation() {
+        let ori = { U: "U", D: "D", F: "F", B: "B", R: "R", L: "L" };
+        // Переход на F: толчок-переворот (ось L-R)
+        ori = simPushFlip(ori);
+        // Переход на R: поворот площадки + толчок-переворот
+        ori = simTurnRight90(ori);
+        ori = simPushFlip(ori);
+        // Переход на B: толчок-переворот
+        ori = simPushFlip(ori);
+        // Переход на L: толчок-переворот
+        ori = simPushFlip(ori);
+        // Переход на D: поворот площадки -90° + толчок-переворот
+        ori = simTurnLeft90(ori);
+        ori = simPushFlip(ori);
+        return ori;
+      }
+
       function simPushFlip(o) {
         return {
           D: o.B,
@@ -2084,14 +2123,7 @@
       }
 
       function buildRobotStepsFromMoves(moves) {
-        let ori = {
-          U: "D",
-          D: "U",
-          F: "R",
-          L: "B",
-          R: "F",
-          B: "L"
-        };
+        let ori = getPostScanOrientation();
 
         function findCurrentSlot(o, targetFace) {
           for (const slot of ["D", "B", "U", "F", "R", "L"]) {
@@ -2135,10 +2167,12 @@
             ori = simPushFlip(simPushFlip(ori));
           }
 
+          // После вывода целевой грани на низ (D) клешня B фиксирует верхние 2 слоя,
+          // а платформа C поворачивает нижний слой на нужный угол (turns: +1 = CW, -1 = CCW, 2 = 180°).
           const bottomQuarterTurns = turns === 2 ? 2 : -turns;
           const angleLabel = bottomQuarterTurns === 2 ? "180°" : bottomQuarterTurns === -1 ? "влево -90°" : "вправо +90°";
           actions.push({ type: "clampB" });
-          actions.push({ type: "rotateC", turns: bottomQuarterTurns });
+          actions.push({ type: "rotateC", turns: bottomQuarterTurns, moveFace: targetFace, moveTurns: turns });
           actions.push({ type: "releaseB" });
           descParts.push(`зажать → поворот ${angleLabel} → разжать`);
 
@@ -2152,7 +2186,7 @@
         });
       }
 
-      function applySingleSimAction(simCube, ori, stateFlags, act, bottomSign = 1) {
+      function applySingleSimAction(simCube, ori, stateFlags, act, modeIndex = 0) {
         if (act.type === "clampB") {
           stateFlags.clamped = true;
           return { ok: true, simCube, ori };
@@ -2174,28 +2208,31 @@
             for (let k = 0; k < t; k++) nextOri = simTurnRight90(nextOri);
             return { ok: true, simCube, ori: nextOri };
           }
+          // При зажатой клешне вращается нижняя грань (ori.D).
+          // В режиме 0 учитываем знак поворота платформы/куба: при инверсии оси U/D применяем sign.
           const bottomFace = ori.D;
-          const rawCw = bottomFace === "U" ? act.turns * bottomSign : -act.turns * bottomSign;
-          const bottomCwCount = ((rawCw % 4) + 4) % 4;
-          let nextCube = cloneNet(simCube);
-          for (let k = 0; k < bottomCwCount; k++) {
-            nextCube = applyBasicMove(nextCube, bottomFace);
-          }
+          const sign = modeIndex === 1 ? -1 : 1;
+          const rawTurns = act.moveTurns !== undefined ? act.moveTurns * sign : -act.turns * sign;
+          const cwCount = ((rawTurns % 4) + 4) % 4;
+          const nextCube = applyBasicMove(simCube, bottomFace, cwCount);
           return { ok: true, simCube: nextCube, ori };
         }
         return { ok: true, simCube, ori };
       }
 
       function verifyFullSolvePlan(canonNet, steps) {
-        for (const sign of [1, -1]) {
+        if (!steps || !steps.length) {
+          return { ok: isSolved(canonNet), reason: isSolved(canonNet) ? "OK (уже собран)" : "Нет шагов", modeIndex: 0 };
+        }
+        for (const modeIndex of [0, 1]) {
           let simCube = cloneNet(canonNet);
-          let ori = { U: "D", D: "U", F: "R", L: "B", R: "F", B: "L" };
+          let ori = getPostScanOrientation();
           const flags = { clamped: false };
           let validRun = true;
 
           for (const step of steps) {
             for (const act of step.actions) {
-              const res = applySingleSimAction(simCube, ori, flags, act, sign);
+              const res = applySingleSimAction(simCube, ori, flags, act, modeIndex);
               if (!res.ok) {
                 validRun = false;
                 break;
@@ -2206,27 +2243,27 @@
             if (!validRun) break;
           }
           if (validRun && isSolved(simCube)) {
-            return { ok: true, reason: "OK", bottomSign: sign };
+            return { ok: true, reason: "OK", modeIndex };
           }
         }
         return {
           ok: false,
           reason: "После симуляции всех шагов кубик не сошелся",
-          bottomSign: 1
+          modeIndex: 0
         };
       }
 
-      function updateLive3dProjectionForStep(step, activeStepIndex, bottomSign = 1) {
+      function updateLive3dProjectionForStep(step, activeStepIndex, modeIndex = 0) {
         const resolved = resolveCanonicalNetAndCubie(state.cubeNet);
         if (resolved.error) return;
         let simCube = cloneNet(resolved.canonNet);
-        let ori = { U: "D", D: "U", F: "R", L: "B", R: "F", B: "L" };
+        let ori = getPostScanOrientation();
         const flags = { clamped: false };
 
         for (let i = 0; i <= activeStepIndex && i < state.plannedSteps.length; i++) {
           const s = state.plannedSteps[i];
           for (const act of s.actions) {
-            const res = applySingleSimAction(simCube, ori, flags, act, bottomSign);
+            const res = applySingleSimAction(simCube, ori, flags, act, modeIndex);
             if (!res.ok) break;
             simCube = res.simCube;
             ori = res.ori;
@@ -2308,7 +2345,7 @@
           simBadge.classList.remove("hidden", "text-emerald-400", "text-rose-400");
           simBadge.classList.add(simCheck.ok ? "text-emerald-400" : "text-rose-400");
           simBadge.textContent = simCheck.ok
-            ? `✓ Симулятор механики: все ${state.plannedSteps.length} шагов проверены, кубик собирается в 100%`
+            ? `✓ Симулятор механики: все ${state.plannedSteps.length} шагов проверены (скан U→D учтен), кубик собирается`
             : `✗ Ошибка симуляции: ${simCheck.reason}`;
         }
         logMsg(`Рассчитан план сборки: ${state.plannedSteps.length} шагов (${moves.join(" ")}) | Симулятор: ${simCheck.reason}`);
@@ -2510,6 +2547,8 @@
 
         const badge = $("activeFaceBadge");
         if (badge) badge.textContent = state.activeFace;
+        const monitorBadge = $("monitorCurrentFaceBadge");
+        if (monitorBadge) monitorBadge.textContent = `[${state.activeFace}]`;
         const title = $("selectedFaceTitle");
         if (title) title.textContent = FACE_NAMES[state.activeFace];
 
@@ -2818,4 +2857,4 @@
   </script>
 </body>
 </html>
-<!-- LEGO Boost Rubik's Cube Solver v0.50 -->
+<!-- LEGO Boost Rubik's Cube Solver v0.51 -->
