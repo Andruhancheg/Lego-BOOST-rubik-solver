@@ -1,10 +1,10 @@
-<!-- LEGO Boost Rubik's Cube Solver v0.49 -->
+<!-- LEGO Boost Rubik's Cube Solver v0.50 -->
 <!DOCTYPE html>
 <html lang="ru">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>LEGO Boost Rubik's Cube Solver v0.49</title>
+  <title>LEGO Boost Rubik's Cube Solver v0.50</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     body {
@@ -163,8 +163,8 @@
   <!-- ВЕРХНЯЯ ПАНЕЛЬ -->
   <header class="sticky top-0 z-30 bg-slate-950/95 backdrop-blur border-b border-slate-800 px-3 pt-1.5 pb-2.5">
     <div class="flex items-center justify-between text-[11px] font-mono text-slate-400 mb-1.5 px-1">
-      <span id="appVersion" class="text-sky-400 font-bold">v0.49</span>
-      <span id="jsStatus" class="text-emerald-400">SYSTEM: READY (U-F-R-B-L-D SCAN SEQUENCE)</span>
+      <span id="appVersion" class="text-sky-400 font-bold">v0.50</span>
+      <span id="jsStatus" class="text-emerald-400">SYSTEM: READY (SIMULATOR ALIGNED v0.50)</span>
     </div>
 
     <div class="flex items-center justify-between gap-2">
@@ -848,7 +848,7 @@
       };
 
       try {
-        const saved = localStorage.getItem("lego_rubik_cfg_v049");
+        const saved = localStorage.getItem("lego_rubik_cfg_v050");
         if (saved) Object.assign(state.config, JSON.parse(saved));
       } catch (e) {}
 
@@ -856,7 +856,7 @@
 
       function saveConfig() {
         try {
-          localStorage.setItem("lego_rubik_cfg_v049", JSON.stringify(state.config));
+          localStorage.setItem("lego_rubik_cfg_v050", JSON.stringify(state.config));
         } catch (e) {}
       }
 
@@ -2175,7 +2175,7 @@
             return { ok: true, simCube, ori: nextOri };
           }
           const bottomFace = ori.D;
-          const rawCw = act.turns * bottomSign;
+          const rawCw = bottomFace === "U" ? act.turns * bottomSign : -act.turns * bottomSign;
           const bottomCwCount = ((rawCw % 4) + 4) % 4;
           let nextCube = cloneNet(simCube);
           for (let k = 0; k < bottomCwCount; k++) {
@@ -2818,4 +2818,4 @@
   </script>
 </body>
 </html>
-<!-- LEGO Boost Rubik's Cube Solver v0.49 -->
+<!-- LEGO Boost Rubik's Cube Solver v0.50 -->
