@@ -1596,80 +1596,75 @@ body {
     for (let i = 0; i < 8; i++) {
       const triplet = CORNER_FACELETS[i];
       const cols = triplet.map(([f, idx]) => colToFace[net[f][idx]]);
+      const rawCols = triplet.map(([f, idx]) => net[f][idx]);
       const ori = cols.findIndex(c => c === "U" || c === "D");
-      if (ori === -1) return { error: `Угол ${i + 1}: нет цвета верха/низа` };
+      if (ori === -1) {
+        return { error: `Угол ${triplet.map(([f]) => f).join("-")}: нет цвета верха/низа (${rawCols.join("-")})` };
+      }
       const c1 = cols[(ori + 1) % 3];
       const c2 = cols[(ori + 2) % 3];
       const uOrD = cols[ori];
       const found = cornerCols.findIndex(cc => cc[0] === uOrD && cc[1] === c1 && cc[2] === c2);
-      if (found === -1) return { error: `Невозможный угол в позиции ${triplet.map(([f]) => f).join("-")}` };
+      if (found === -1) {
+        return { error: `Невозможный угол (${rawCols.join("-")}) в позиции ${triplet.map(([f]) => f).join("-")}` };
+      }
       cp[i] = found;
       co[i] = ori;
     }
 
     const ep = Array(12).fill(-1);
     const eo = Array(12).fill(0);
+    const seenEdges = new Map();
+
     for (let i = 0; i < 12; i++) {
       const pair = EDGE_FACELETS[i];
       const cols = pair.map(([f, idx]) => colToFace[net[f][idx]]);
+      const rawCols = pair.map(([f, idx]) => net[f][idx]);
       let found = -1, ori = 0;
       for (let j = 0; j < 12; j++) {
         if (edgeCols[j][0] === cols[0] && edgeCols[j][1] === cols[1]) { found = j; ori = 0; break; }
         if (edgeCols[j][0] === cols[1] && edgeCols[j][1] === cols[0]) { found = j; ori = 1; break; }
       }
-      if (found === -1) return { error: `Невозможное ребро в позиции ${EDGE_NAMES[i]}` };
+      if (found === -1) {
+        return { error: `Невозможное ребро (${rawCols.join("-")}) в слоте ${EDGE_NAMES[i]}` };
+      }
+      if (seenEdges.has(found)) {
+        const prevSlot = EDGE_NAMES[seenEdges.get(found)];
+        return { error: `Дублируется ребро (${rawCols.join("-")}): в слотах ${prevSlot} и ${EDGE_NAMES[i]}` };
+      }
+      seenEdges.set(found, i);
       ep[i] = found;
       eo[i] = ori;
     }
 
-    if (new Set(cp).size !== 8) return { error: "Дублируется угол" };
+    if (new Set(cp).size !== 8) return { error: "Дублируется один из углов" };
     if (co.reduce((a, b) => a + b, 0) % 3 !== 0) return { error: "Ошибка поворота угла (corner twist)" };
-    if (new Set(ep).size !== 12) return { error: "Дублируется ребро" };
     if (eo.reduce((a, b) => a + b, 0) % 2 !== 0) return { error: "Ошибка переворота ребра (edge flip)" };
 
     let cInv = 0, eInv = 0;
     for (let i = 0; i < 8; i++) for (let j = i + 1; j < 8; j++) if (cp[i] > cp[j]) cInv++;
     for (let i = 0; i < 12; i++) for (let j = i + 1; j < 12; j++) if (ep[i] > ep[j]) eInv++;
-    if ((cInv % 2) !== (eInv % 2)) return { error: "Ошибка четности перестановок" };
+    if ((cInv % 2) !== (eInv % 2)) return { error: "Ошибка четности — два элемента поменяны местами" };
 
     return { cp, co, ep, eo };
   }
 
- function resolveCanonicalNetAndCubie(origamiNet) {
+  function resolveCanonicalNetAndCubie(origamiNet) {
     const net3d = buildCorrect3dNet(origamiNet);
     const primaryRes = parseCanonicalNetToCubie(net3d);
     if (!primaryRes.error) {
       return { canonNet: net3d, cubie: primaryRes, autoHealed: false };
     }
 
-    // Проверяем, не повернута ли одна из граней (R, B, L, D) на 90/180/270 градусов
-    const rotFaces = ["D", "B", "R", "L"];
+    // 1. Проверяем, не повернута ли одна из граней при сканировании
+    const rotFaces = ["D", "B", "R", "L", "F", "U"];
     for (const f of rotFaces) {
       for (let r = 1; r <= 3; r++) {
         const cand = cloneNet(net3d);
         cand[f] = rotateGridCW(cand[f], r);
         const res = parseCanonicalNetToCubie(cand);
         if (!res.error) {
-          return { canonNet: cand, cubie: res, autoHealed: true, note: `Грань ${f} повернута на ${r * 90}°` };
-        }
-      }
-    }
-
-    // Проверяем попарные повороты двух граней (например, B и D)
-    for (let i = 0; i < rotFaces.length; i++) {
-      for (let j = i + 1; j < rotFaces.length; j++) {
-        const f1 = rotFaces[i], f2 = rotFaces[j];
-        for (let r1 = 0; r1 <= 3; r1++) {
-          for (let r2 = 0; r2 <= 3; r2++) {
-            if (r1 === 0 && r2 === 0) continue;
-            const cand = cloneNet(net3d);
-            cand[f1] = rotateGridCW(cand[f1], r1);
-            cand[f2] = rotateGridCW(cand[f2], r2);
-            const res = parseCanonicalNetToCubie(cand);
-            if (!res.error) {
-              return { canonNet: cand, cubie: res, autoHealed: true, note: `Автоповорот ${f1}/${f2}` };
-            }
-          }
+          return { canonNet: cand, cubie: res, autoHealed: true };
         }
       }
     }
