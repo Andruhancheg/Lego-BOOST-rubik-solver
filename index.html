@@ -1,10 +1,10 @@
-<!-- LEGO Boost Rubik's Cube Solver v0.48 -->
+<!-- LEGO Boost Rubik's Cube Solver v0.49 -->
 <!DOCTYPE html>
 <html lang="ru">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>LEGO Boost Rubik's Cube Solver v0.48</title>
+  <title>LEGO Boost Rubik's Cube Solver v0.49</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     body {
@@ -163,8 +163,8 @@
   <!-- ВЕРХНЯЯ ПАНЕЛЬ -->
   <header class="sticky top-0 z-30 bg-slate-950/95 backdrop-blur border-b border-slate-800 px-3 pt-1.5 pb-2.5">
     <div class="flex items-center justify-between text-[11px] font-mono text-slate-400 mb-1.5 px-1">
-      <span id="appVersion" class="text-sky-400 font-bold">v0.48</span>
-      <span id="jsStatus" class="text-emerald-400">SYSTEM: READY (ORIGAMI NET + CAMERA EDITOR)</span>
+      <span id="appVersion" class="text-sky-400 font-bold">v0.49</span>
+      <span id="jsStatus" class="text-emerald-400">SYSTEM: READY (U-F-R-B-L-D SCAN SEQUENCE)</span>
     </div>
 
     <div class="flex items-center justify-between gap-2">
@@ -675,8 +675,7 @@
         D: ["G", "O", "O", "G", "Y", "R", "R", "B", "B"]
       };
 
-      // На развертке ("оригами") грани уже приведены к объемной фигуре,
-      // а в редакторе ниже грань показывается так, как её видит камера
+      // Перевод между оригами-разверткой (4x3) и видом камеры в редакторе грани
       const NET_TO_CAMERA_CW = {
         U: 0,
         F: 0,
@@ -849,7 +848,7 @@
       };
 
       try {
-        const saved = localStorage.getItem("lego_rubik_cfg_v048");
+        const saved = localStorage.getItem("lego_rubik_cfg_v049");
         if (saved) Object.assign(state.config, JSON.parse(saved));
       } catch (e) {}
 
@@ -857,7 +856,7 @@
 
       function saveConfig() {
         try {
-          localStorage.setItem("lego_rubik_cfg_v048", JSON.stringify(state.config));
+          localStorage.setItem("lego_rubik_cfg_v049", JSON.stringify(state.config));
         } catch (e) {}
       }
 
@@ -1501,14 +1500,6 @@
           [c.B[8], c.B[5], c.B[2]] = [net.D[0], net.D[3], net.D[6]];
         }
         return c;
-      }
-
-      function applyMoveToken(net, token) {
-        const face = token[0];
-        const count = token.endsWith("2") ? 2 : token.endsWith("'") ? 3 : 1;
-        let cur = net;
-        for (let i = 0; i < count; i++) cur = applyBasicMove(cur, face);
-        return cur;
       }
 
       function isSolved(net) {
@@ -2335,7 +2326,9 @@
         updatePlannedStepsFromCube();
       };
 
-      // КНОПКА «ПЛЭЙ / ШАГ»: фактический обход 6 граней (скан 3 [R] без лишнего поворота на L)
+      // КНОПКА «ПЛЭЙ / ШАГ»: последовательность (U) скан -> (F) толкатель, скан ->
+      // (R) поворот +90, толкатель, скан -> (B) толкатель, скан -> (L) толкатель, скан ->
+      // (D) поворот -90, толкатель, скан. Скан удачен если выполнена "Считать в грань".
       window.playScanStep = async function () {
         const now = performance.now();
         if (now - state.lastScanClickTs < 1000) return;
@@ -2352,56 +2345,48 @@
           const safeIdx = currentIdx === -1 ? 0 : currentIdx;
           const currentFace = SCAN_ORDER[safeIdx];
 
+          if (!state.scannedFaces[currentFace]) {
+            const msg = `Сначала выполните «Считать в грань [${currentFace}]» — скан [${currentFace}] ещё не зафиксирован.`;
+            setScanStatusText(msg, "warn");
+            logMsg(msg);
+            return;
+          }
+
           if (safeIdx < SCAN_ORDER.length - 1) {
             const nextIdx = safeIdx + 1;
             const nextFace = SCAN_ORDER[nextIdx];
 
-            setScanStatusText(`Механический переворот с [${currentFace}] на грань ${nextIdx + 1}/6 [${nextFace}]...`, "info");
-            logMsg(`Переворот кубика: [${currentFace}] → [${nextFace}] (${nextIdx + 1}/6)`);
+            setScanStatusText(`Выполнение перехода к грани ${nextIdx + 1}/6 [${nextFace}]...`, "info");
+            logMsg(`Переход к скану [${nextFace}] (${nextIdx + 1}/6)`);
 
-            if (nextFace === "R") {
+            if (nextFace === "F") {
               await window.flipCubeCycle();
               if (state.emergencyStop) return;
               state.cellMap = mapFlipA(state.cellMap);
-            } else {
-              let guard = 0;
-              while (state.cellMap.U[4].face !== nextFace && guard < 4) {
-                guard++;
-                if (state.cellMap.F[4].face === nextFace) {
-                  await window.flipCubeCycle();
-                  if (state.emergencyStop) return;
-                  state.cellMap = mapFlipA(state.cellMap);
-                } else if (state.cellMap.R[4].face === nextFace) {
-                  await window.rotatePlatformC(-1);
-                  if (state.emergencyStop) return;
-                  state.cellMap = mapMoveRtoF(state.cellMap);
-                  await sleep(140);
-                  await window.flipCubeCycle();
-                  if (state.emergencyStop) return;
-                  state.cellMap = mapFlipA(state.cellMap);
-                } else if (state.cellMap.L[4].face === nextFace) {
-                  await window.rotatePlatformC(1);
-                  if (state.emergencyStop) return;
-                  state.cellMap = mapMoveLtoF(state.cellMap);
-                  await sleep(140);
-                  await window.flipCubeCycle();
-                  if (state.emergencyStop) return;
-                  state.cellMap = mapFlipA(state.cellMap);
-                } else if (state.cellMap.B[4].face === nextFace) {
-                  await window.rotatePlatformC(2);
-                  if (state.emergencyStop) return;
-                  state.cellMap = mapMoveRtoF(mapMoveRtoF(state.cellMap));
-                  await sleep(140);
-                  await window.flipCubeCycle();
-                  if (state.emergencyStop) return;
-                  state.cellMap = mapFlipA(state.cellMap);
-                } else if (state.cellMap.D[4].face === nextFace) {
-                  await window.flipCubeCycle();
-                  if (state.emergencyStop) return;
-                  state.cellMap = mapFlipA(state.cellMap);
-                  await sleep(140);
-                }
-              }
+            } else if (nextFace === "R") {
+              await window.rotatePlatformC(1);
+              if (state.emergencyStop) return;
+              state.cellMap = mapMoveLtoF(state.cellMap);
+              await sleep(140);
+              await window.flipCubeCycle();
+              if (state.emergencyStop) return;
+              state.cellMap = mapFlipA(state.cellMap);
+            } else if (nextFace === "B") {
+              await window.flipCubeCycle();
+              if (state.emergencyStop) return;
+              state.cellMap = mapFlipA(state.cellMap);
+            } else if (nextFace === "L") {
+              await window.flipCubeCycle();
+              if (state.emergencyStop) return;
+              state.cellMap = mapFlipA(state.cellMap);
+            } else if (nextFace === "D") {
+              await window.rotatePlatformC(-1);
+              if (state.emergencyStop) return;
+              state.cellMap = mapMoveRtoF(state.cellMap);
+              await sleep(140);
+              await window.flipCubeCycle();
+              if (state.emergencyStop) return;
+              state.cellMap = mapFlipA(state.cellMap);
             }
 
             await sleep(250);
@@ -2460,7 +2445,7 @@
         if (idx !== -1 && idx < SCAN_ORDER.length - 1) {
           const nextFace = SCAN_ORDER[idx + 1];
           setScanStatusText(
-            `Грань [${targetFace}] записана (${rec}). Нажмите «Плэй / Шаг» для переворота на [${nextFace}].`,
+            `Грань [${targetFace}] записана (${rec}). Нажмите «Плэй / Шаг» для перехода на [${nextFace}].`,
             "done"
           );
         } else {
@@ -2499,7 +2484,7 @@
         state.plannedSteps = [];
         state.live3dNet = null;
         state.live3dLabel = null;
-        setScanStatusText("Грань 1/6 [U] под камерой. Нажмите «Считать в грань [U]», затем «Плэй / Шаг» для переворота на [F].", "info");
+        setScanStatusText("Грань 1/6 [U] под камерой. Нажмите «Считать в грань [U]», затем «Плэй / Шаг» для перехода на [F].", "info");
         renderAllCubeViews();
         renderStepsMonitor();
         const movesBox = $("solveMovesDisplay");
@@ -2833,4 +2818,4 @@
   </script>
 </body>
 </html>
-<!-- LEGO Boost Rubik's Cube Solver v0.48 -->
+<!-- LEGO Boost Rubik's Cube Solver v0.49 -->
