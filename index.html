@@ -164,7 +164,7 @@
   <header class="sticky top-0 z-30 bg-slate-950/95 backdrop-blur border-b border-slate-800 px-3 pt-1.5 pb-2.5">
     <div class="flex items-center justify-between text-[11px] font-mono text-slate-400 mb-1.5 px-1">
       <span id="appVersion" class="text-sky-400 font-bold">v0.51</span>
-      <span id="jsStatus" class="text-emerald-400">SYSTEM: READY (COPY LAYOUT BUTTON v0.51)</span>
+      <span id="jsStatus" class="text-emerald-400">SYSTEM: READY (START_NET_V1 LOADED)</span>
     </div>
 
     <div class="flex items-center justify-between gap-2">
@@ -263,7 +263,7 @@
       <div class="grid grid-cols-2 gap-2">
         <button id="btnScanFace" type="button" onclick="window.captureCurrentFace()"
           class="py-2.5 px-3 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs shadow cursor-pointer">
-          Считать в грань [<span id="activeFaceBadge">U</span>]
+          Считать в грань [<span id="activeFaceBadge">D</span>]
         </button>
         <button id="btnFillDemoCube" type="button" onclick="window.fillDemoCube()"
           class="py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold text-xs border border-slate-700 cursor-pointer">
@@ -301,7 +301,7 @@
       <!-- Схема развертки 4x3 (вид «оригами») -->
       <div class="cube-net" id="cubeNetContainer">
         <div></div>
-        <div class="face-box active-face" data-face="U" title="Верх (U)"></div>
+        <div class="face-box" data-face="U" title="Верх (U)"></div>
         <div></div>
         <div></div>
 
@@ -311,7 +311,7 @@
         <div class="face-box" data-face="B" title="Тыл (B)"></div>
 
         <div></div>
-        <div class="face-box" data-face="D" title="Низ (D)"></div>
+        <div class="face-box active-face" data-face="D" title="Низ (D)"></div>
         <div></div>
         <div></div>
       </div>
@@ -319,7 +319,7 @@
       <!-- Палитра для ручной правки выбранной грани (вид как видит камера) + счетчик цветов -->
       <div class="bg-slate-950 rounded-xl p-2.5 border border-slate-800 space-y-2">
         <div class="flex items-center justify-between text-xs gap-1">
-          <span class="text-slate-400 truncate">Коррекция (вид камеры): <strong id="selectedFaceTitle" class="text-sky-400">U (Верх / Камера)</strong></span>
+          <span class="text-slate-400 truncate">Коррекция (вид камеры): <strong id="selectedFaceTitle" class="text-sky-400">D (Низ / Платформа)</strong></span>
           <div class="flex items-center gap-1.5 shrink-0">
             <button type="button" onclick="window.rotateSelectedFace(-1)" title="Повернуть грань на -90°"
               class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] text-sky-300 border border-slate-700 cursor-pointer">
@@ -669,14 +669,14 @@
         D: 0
       };
 
-      // Стартовая раскладка в виде "оригами" (складывается в 3D-куб с корректными стыками)
+      // Стартовая раскладка START_NET_V1 в виде "оригами"
       const INITIAL_PRESET_NET = {
         U: ["B", "Y", "B", "W", "W", "R", "B", "W", "G"],
         L: ["O", "B", "W", "G", "G", "R", "O", "Y", "G"],
         F: ["R", "O", "O", "B", "R", "G", "W", "W", "R"],
-        R: ["R", "G", "Y", "Y", "B", "Y", "W", "Y", "R"],
-        B: ["Y", "W", "W", "O", "O", "B", "Y", "O", "G"],
-        D: ["G", "O", "O", "G", "Y", "R", "R", "B", "B"]
+        R: ["Y", "Y", "R", "Y", "B", "G", "Y", "R", "W"],
+        B: ["Y", "O", "Y", "O", "O", "W", "G", "B", "W"],
+        D: ["R", "R", "G", "B", "Y", "G", "B", "O", "O"]
       };
 
       // Перевод между оригами-разверткой (4x3) и видом камеры в редакторе грани
@@ -824,7 +824,7 @@
         steppingSingle: false,
         scanningStepBusy: false,
         lastScanClickTs: 0,
-        scanIndex: 0,
+        scanIndex: 5,
         cellMap: createPostScanCellMap(),
         scannedFaces: { U: true, L: true, F: true, R: true, B: true, D: true },
         isPaused: false,
@@ -1262,9 +1262,10 @@
           setBtStatus("connecting");
           setTimeout(() => {
             setBtStatus("disconnected");
-            alert("Web Bluetooth недоступен в этом окне/браузере. Откройте сайт по HTTPS в Chrome/Edge или включите «Демо: ВКЛ».");
+            const hubStatusText = $("hubStatusText");
+            if (hubStatusText) hubStatusText.textContent = "Web Bluetooth недоступен (вкл. Демо)";
           }, 400);
-          logMsg("Ошибка: navigator.bluetooth недоступен");
+          logMsg("Ошибка: navigator.bluetooth недоступен. Откройте по HTTPS в Chrome/Edge или включите Демо.");
           return;
         }
 
@@ -2373,9 +2374,7 @@
         updatePlannedStepsFromCube();
       };
 
-      // КНОПКА «ПЛЭЙ / ШАГ»: последовательность (U) скан -> (F) толкатель, скан ->
-      // (R) поворот +90, толкатель, скан -> (B) толкатель, скан -> (L) толкатель, скан ->
-      // (D) поворот -90, толкатель, скан. Скан удачен если выполнена "Считать в грань".
+      // КНОПКА «ПЛЭЙ / ШАГ»
       window.playScanStep = async function () {
         const now = performance.now();
         if (now - state.lastScanClickTs < 1000) return;
@@ -2515,10 +2514,10 @@
         state.cellMap = createPostScanCellMap();
         state.live3dNet = null;
         state.live3dLabel = null;
-        setScanStatusText("Загружена стартовая сетка в виде «оригами» (54/54).", "done");
+        setScanStatusText("Загружена стартовая сетка START_NET_V1 (54/54).", "done");
         renderAllCubeViews();
         updatePlannedStepsFromCube();
-        logMsg("Загружена стартовая раскладка сетки (54/54)");
+        logMsg("Загружена стартовая раскладка START_NET_V1 (54/54)");
       };
 
       window.clearCubeNet = function () {
