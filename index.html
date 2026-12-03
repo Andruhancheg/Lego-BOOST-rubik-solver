@@ -1,10 +1,10 @@
-<!-- LEGO Boost Rubik's Cube Solver v0.50 -->
+<!-- LEGO Boost Rubik's Cube Solver v0.51 -->
 <!DOCTYPE html>
 <html lang="ru">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>LEGO Boost Rubik's Cube Solver v0.50</title>
+  <title>LEGO Boost Rubik's Cube Solver v0.51</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     body {
@@ -163,8 +163,8 @@
   <!-- ВЕРХНЯЯ ПАНЕЛЬ -->
   <header class="sticky top-0 z-30 bg-slate-950/95 backdrop-blur border-b border-slate-800 px-3 pt-1.5 pb-2.5">
     <div class="flex items-center justify-between text-[11px] font-mono text-slate-400 mb-1.5 px-1">
-      <span id="appVersion" class="text-sky-400 font-bold">v0.50</span>
-      <span id="jsStatus" class="text-emerald-400">SYSTEM: READY (SIMULATOR ALIGNED v0.50)</span>
+      <span id="appVersion" class="text-sky-400 font-bold">v0.51</span>
+      <span id="jsStatus" class="text-emerald-400">SYSTEM: READY (COPY LAYOUT BUTTON v0.51)</span>
     </div>
 
     <div class="flex items-center justify-between gap-2">
@@ -274,9 +274,13 @@
 
     <!-- БЛОК 2: РАЗВЕРТКА ВСЕХ 6 ГРАНЕЙ КУБИКА НА ПЛОСКОСТИ + 3D-МОДЕЛЬ -->
     <section class="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 shadow-lg space-y-3">
-      <div class="flex items-center justify-between gap-2">
+      <div class="flex items-center justify-between gap-2 flex-wrap">
         <h2 class="text-sm font-bold uppercase tracking-wider text-slate-200">2. Развертка граней (54) — Оригами</h2>
-        <div class="flex items-center gap-2">
+        <div class="flex items-center gap-2 flex-wrap">
+          <button id="btnCopyLayoutText" type="button" onclick="window.copyLayoutToClipboard()"
+            class="px-2.5 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-600 active:scale-95 text-white font-bold text-xs shadow cursor-pointer">
+            Копировать раскладку
+          </button>
           <button id="btnScanPlayStep" type="button" onclick="window.playScanStep()"
             class="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 active:scale-95 disabled:opacity-45 disabled:pointer-events-none text-white font-extrabold text-xs shadow flex items-center gap-1 cursor-pointer">
             <span class="no-ptr">⏭</span>
@@ -848,7 +852,7 @@
       };
 
       try {
-        const saved = localStorage.getItem("lego_rubik_cfg_v050");
+        const saved = localStorage.getItem("lego_rubik_cfg_v051");
         if (saved) Object.assign(state.config, JSON.parse(saved));
       } catch (e) {}
 
@@ -856,7 +860,7 @@
 
       function saveConfig() {
         try {
-          localStorage.setItem("lego_rubik_cfg_v050", JSON.stringify(state.config));
+          localStorage.setItem("lego_rubik_cfg_v051", JSON.stringify(state.config));
         } catch (e) {}
       }
 
@@ -892,6 +896,49 @@
         if (btn) btn.disabled = !!locked;
         if (lbl) lbl.textContent = locked ? "Переворот..." : "Плэй / Шаг";
       }
+
+      // Копирование текущей раскладки в буфер обмена в удобном для чата формате
+      window.copyLayoutToClipboard = async function () {
+        const net = state.cubeNet || createFreshNet();
+        const payload = [
+          "START_NET_V1:",
+          "U: " + net.U.join(""),
+          "L: " + net.L.join(""),
+          "F: " + net.F.join(""),
+          "R: " + net.R.join(""),
+          "B: " + net.B.join(""),
+          "D: " + net.D.join(""),
+          JSON.stringify({
+            U: net.U,
+            L: net.L,
+            F: net.F,
+            R: net.R,
+            B: net.B,
+            D: net.D
+          })
+        ].join("\n");
+
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(payload);
+          } else {
+            const ta = document.createElement("textarea");
+            ta.value = payload;
+            ta.style.position = "fixed";
+            ta.style.opacity = "0";
+            document.body.appendChild(ta);
+            ta.focus();
+            ta.select();
+            document.execCommand("copy");
+            document.body.removeChild(ta);
+          }
+          setScanStatusText("Раскладка скопирована в буфер обмена. Можно вставить в чат и поправить цвета.", "done");
+          logMsg("Раскладка скопирована в буфер обмена");
+        } catch (err) {
+          setScanStatusText("Не удалось скопировать автоматически: " + (err && err.message ? err.message : err), "warn");
+          logMsg("Ошибка копирования в буфер: " + (err && err.message ? err.message : err));
+        }
+      };
 
       // --- 3D-ВИЗУАЛИЗАЦИЯ КУБИКА ---
       window.setCube3dView = function (rx, ry) {
@@ -2818,4 +2865,4 @@
   </script>
 </body>
 </html>
-<!-- LEGO Boost Rubik's Cube Solver v0.50 -->
+<!-- LEGO Boost Rubik's Cube Solver v0.51 -->
