@@ -2111,6 +2111,20 @@ body {
     return KOCIEMBA.solve(resolved.cubie);
   }
 
+  // Стартовая ориентация кубика после завершения сканирования на грани D:
+  // Сверху (слот U) = D, снизу (слот D) = U, спереди (F) = L, сзади (B) = R, слева (L) = B, справа (R) = F
+  function getPostScanOrientation() {
+    return {
+      U: "D",
+      D: "U",
+      F: "L",
+      B: "R",
+      L: "B",
+      R: "F"
+    };
+  }
+
+  // Толкатель (Порт A) опрокидывает кубик назад: F -> U -> B -> D -> F
   function simPushFlip(o) {
     return {
       D: o.B,
@@ -2122,23 +2136,25 @@ body {
     };
   }
 
-  function simTurnRight90(o) {
-    return { U: o.U, D: o.D, R: o.F, B: o.R, L: o.B, F: o.L };
-  }
-
-  function simTurnLeft90(o) {
-    return { U: o.U, D: o.D, L: o.F, B: o.L, R: o.B, F: o.R };
+  // Поворот платформы +90° (вправо): L -> F -> R -> B -> L
+  function simTurnPlatform(o, turns) {
+    const t = ((turns % 4) + 4) % 4;
+    let cur = { ...o };
+    for (let i = 0; i < t; i++) {
+      cur = {
+        U: cur.U,
+        D: cur.D,
+        F: cur.L,
+        R: cur.F,
+        B: cur.R,
+        L: cur.B
+      };
+    }
+    return cur;
   }
 
   function buildRobotStepsFromMoves(moves) {
-    let ori = {
-      U: "D",
-      D: "U",
-      F: "R",
-      L: "B",
-      R: "F",
-      B: "L"
-    };
+    let ori = getPostScanOrientation();
 
     function findCurrentSlot(o, targetFace) {
       for (const slot of ["D", "B", "U", "F", "R", "L"]) {
@@ -2155,23 +2171,25 @@ body {
 
       let slot = findCurrentSlot(ori, targetFace);
 
+      // 1. Выводим целевую грань в плоскость опрокидывания (слот B — тыл)
       if (slot === "R") {
         actions.push({ type: "rotateC", turns: 1 });
         descParts.push("поворот вправо +90° (на тыл)");
-        ori = simTurnRight90(ori);
+        ori = simTurnPlatform(ori, 1);
         slot = findCurrentSlot(ori, targetFace);
       } else if (slot === "L") {
         actions.push({ type: "rotateC", turns: -1 });
         descParts.push("поворот влево -90° (на тыл)");
-        ori = simTurnLeft90(ori);
+        ori = simTurnPlatform(ori, -1);
         slot = findCurrentSlot(ori, targetFace);
       } else if (slot === "F") {
         actions.push({ type: "rotateC", turns: 2 });
         descParts.push("поворот 180° (на тыл)");
-        ori = simTurnRight90(simTurnRight90(ori));
+        ori = simTurnPlatform(ori, 2);
         slot = findCurrentSlot(ori, targetFace);
       }
 
+      // 2. Опрокидываем целевую грань на нижнюю платформу (слот D)
       if (slot === "B") {
         actions.push({ type: "flipA" });
         descParts.push("толкнуть-вернуть");
@@ -2182,8 +2200,11 @@ body {
         ori = simPushFlip(simPushFlip(ori));
       }
 
+      // 3. Зажимаем верхние 2 слоя и крутим нижний слой.
+      // Взгляд на нижнюю грань снизу: поворот платформы +90° (влево/вправо сверху) = -90° для самой грани
       const bottomQuarterTurns = turns === 2 ? 2 : -turns;
       const angleLabel = bottomQuarterTurns === 2 ? "180°" : bottomQuarterTurns === -1 ? "влево -90°" : "вправо +90°";
+
       actions.push({ type: "clampB" });
       actions.push({ type: "rotateC", turns: bottomQuarterTurns });
       actions.push({ type: "releaseB" });
@@ -2216,16 +2237,13 @@ body {
     }
     if (act.type === "rotateC") {
       if (!stateFlags.clamped) {
-        const t = ((act.turns % 4) + 4) % 4;
-        let nextOri = { ...ori };
-        for (let k = 0; k < t; k++) nextOri = simTurnRight90(nextOri);
-        return { ok: true, simCube, ori: nextOri };
+        return { ok: true, simCube, ori: simTurnPlatform(ori, act.turns) };
       }
+      // Клешня зажата: крутится только грань в нижнем слоте (ori.D)
       const bottomFace = ori.D;
-      const rawCw = bottomFace === "U" ? act.turns * bottomSign : -act.turns * bottomSign;
-      const bottomCwCount = ((rawCw % 4) + 4) % 4;
+      const cwCount = (((-act.turns * bottomSign) % 4) + 4) % 4;
       let nextCube = cloneNet(simCube);
-      for (let k = 0; k < bottomCwCount; k++) {
+      for (let k = 0; k < cwCount; k++) {
         nextCube = applyBasicMove(nextCube, bottomFace);
       }
       return { ok: true, simCube: nextCube, ori };
@@ -2236,7 +2254,7 @@ body {
   function verifyFullSolvePlan(canonNet, steps) {
     for (const sign of [1, -1]) {
       let simCube = cloneNet(canonNet);
-      let ori = { U: "D", D: "U", F: "R", L: "B", R: "F", B: "L" };
+      let ori = getPostScanOrientation();
       const flags = { clamped: false };
       let validRun = true;
 
@@ -2261,6 +2279,28 @@ body {
       reason: "После симуляции всех шагов кубик не сошелся",
       bottomSign: 1
     };
+  }
+
+  function updateLive3dProjectionForStep(step, activeStepIndex, bottomSign = 1) {
+    const resolved = resolveCanonicalNetAndCubie(state.cubeNet);
+    if (resolved.error) return;
+    let simCube = cloneNet(resolved.canonNet);
+    let ori = getPostScanOrientation();
+    const flags = { clamped: false };
+
+    for (let i = 0; i <= activeStepIndex && i < state.plannedSteps.length; i++) {
+      const s = state.plannedSteps[i];
+      for (const act of s.actions) {
+        const res = applySingleSimAction(simCube, ori, flags, act, bottomSign);
+        if (!res.ok) break;
+        simCube = res.simCube;
+        ori = res.ori;
+      }
+    }
+
+    state.live3dNet = simCube;
+    state.live3dLabel = `3D-проекция шага ${step.index}/${state.plannedSteps.length} (${step.move}): низ=${ori.D}, фронт=${ori.F}`;
+    renderCube3d(state.live3dNet, state.live3dLabel);
   }
 
   function updateLive3dProjectionForStep(step, activeStepIndex, bottomSign = 1) {
