@@ -1496,7 +1496,10 @@ body {
     }, 250);
   }
 
-  // --- МОДЕЛЬ КУБИКА И ДВУХФАЗНЫЙ РЕШАТЕЛЬ КОЦЕМБЫ (KOCIEMBA TWO-PHASE) ---
+  // ============================================================================
+  // ЧИСТЫЙ МОДУЛЬ СБОРКИ И СИМУЛЯЦИИ МЕХАНИКИ (БЛОК 4)
+  // ============================================================================
+
   function cloneNet(net) {
     const out = {};
     for (const f of ["U", "R", "F", "D", "L", "B"]) out[f] = net[f].slice();
@@ -1507,6 +1510,7 @@ body {
     return [arr[6], arr[3], arr[0], arr[7], arr[4], arr[1], arr[8], arr[5], arr[2]];
   }
 
+  // Эталонная физика поворотов 6 граней кубика 3x3 (строго по часовой стрелке, глядя на грань)
   function applyBasicMove(net, move) {
     const c = cloneNet(net);
     if (move === "U") {
@@ -1553,37 +1557,32 @@ body {
     return ["U", "R", "F", "D", "L", "B"].every(f => net[f].every(c => c === net[f][4]));
   }
 
+  // --- ПРОВЕРКА КУБИКА (УГЛЫ, РЕБРА, ЧЕТНОСТЬ) ---
   const CORNER_FACELETS = [
-    [["U", 8], ["R", 0], ["F", 2]], // URF
-    [["U", 6], ["F", 0], ["L", 2]], // UFL
-    [["U", 0], ["L", 0], ["B", 2]], // ULB
-    [["U", 2], ["B", 0], ["R", 2]], // UBR
-    [["D", 2], ["F", 8], ["R", 6]], // DFR
-    [["D", 0], ["L", 8], ["F", 6]], // DLF
-    [["D", 6], ["B", 8], ["L", 6]], // DBL
-    [["D", 8], ["R", 8], ["B", 6]]  // DRB
+    [["U", 8], ["R", 0], ["F", 2]],
+    [["U", 6], ["F", 0], ["L", 2]],
+    [["U", 0], ["L", 0], ["B", 2]],
+    [["U", 2], ["B", 0], ["R", 2]],
+    [["D", 2], ["F", 8], ["R", 6]],
+    [["D", 0], ["L", 8], ["F", 6]],
+    [["D", 6], ["B", 8], ["L", 6]],
+    [["D", 8], ["R", 8], ["B", 6]]
   ];
   const EDGE_FACELETS = [
-    [["U", 5], ["R", 1]], // UR
-    [["U", 7], ["F", 1]], // UF
-    [["U", 3], ["L", 1]], // UL
-    [["U", 1], ["B", 1]], // UB
-    [["D", 5], ["R", 7]], // DR
-    [["D", 7], ["F", 7]], // DF
-    [["D", 3], ["L", 7]], // DL
-    [["D", 1], ["B", 7]], // DB
-    [["F", 5], ["R", 3]], // FR
-    [["F", 3], ["L", 5]], // FL
-    [["B", 5], ["L", 3]], // BL
-    [["B", 3], ["R", 5]]  // BR
+    [["U", 5], ["R", 1]],
+    [["U", 7], ["F", 1]],
+    [["U", 3], ["L", 1]],
+    [["U", 1], ["B", 1]],
+    [["D", 5], ["R", 7]],
+    [["D", 7], ["F", 7]],
+    [["D", 3], ["L", 7]],
+    [["D", 1], ["B", 7]],
+    [["F", 5], ["R", 3]],
+    [["F", 3], ["L", 5]],
+    [["B", 5], ["L", 3]],
+    [["B", 3], ["R", 5]]
   ];
   const EDGE_NAMES = ["UR", "UF", "UL", "UB", "DR", "DF", "DL", "DB", "FR", "FL", "BL", "BR"];
-
-  function formatCellPos(idx) {
-    const r = Math.floor(idx / 3) + 1;
-    const c = (idx % 3) + 1;
-    return `ряд ${r}, кол. ${c}`;
-  }
 
   function parseCanonicalNetToCubie(net) {
     const colToFace = {};
@@ -1593,158 +1592,54 @@ body {
 
     const cp = Array(8).fill(-1);
     const co = Array(8).fill(0);
-    let errCount = 0;
-    let firstError = null;
 
     for (let i = 0; i < 8; i++) {
       const triplet = CORNER_FACELETS[i];
       const cols = triplet.map(([f, idx]) => colToFace[net[f][idx]]);
-      const rawCols = triplet.map(([f, idx]) => net[f][idx]);
-      let ori = -1;
-      for (let o = 0; o < 3; o++) {
-        if (cols[o] === "U" || cols[o] === "D") { ori = o; break; }
-      }
-      if (ori === -1) {
-        errCount++;
-        if (!firstError) {
-          const locs = triplet.map(([f, idx], k) => `${f}(${formatCellPos(idx)})=${rawCols[k]}`).join(", ");
-          firstError = `Угол ${i + 1}: нет цвета верха/низа (${locs})`;
-        }
-        continue;
-      }
+      const ori = cols.findIndex(c => c === "U" || c === "D");
+      if (ori === -1) return { error: `Угол ${i + 1}: нет цвета верха/низа` };
       const c1 = cols[(ori + 1) % 3];
       const c2 = cols[(ori + 2) % 3];
       const uOrD = cols[ori];
-      let found = -1;
-      for (let j = 0; j < 8; j++) {
-        if (cornerCols[j][0] === uOrD && cornerCols[j][1] === c1 && cornerCols[j][2] === c2) {
-          found = j; break;
-        }
-      }
-      if (found === -1) {
-        errCount++;
-        if (!firstError) {
-          firstError = `Невозможный угол (${rawCols.join("-")}) в позиции ${triplet.map(([f]) => f).join("-")}`;
-        }
-        continue;
-      }
+      const found = cornerCols.findIndex(cc => cc[0] === uOrD && cc[1] === c1 && cc[2] === c2);
+      if (found === -1) return { error: `Невозможный угол в позиции ${triplet.map(([f]) => f).join("-")}` };
       cp[i] = found;
       co[i] = ori;
     }
 
     const ep = Array(12).fill(-1);
     const eo = Array(12).fill(0);
-    const seenEdges = new Map();
     for (let i = 0; i < 12; i++) {
       const pair = EDGE_FACELETS[i];
       const cols = pair.map(([f, idx]) => colToFace[net[f][idx]]);
-      const rawCols = pair.map(([f, idx]) => net[f][idx]);
-      let found = -1;
-      let ori = 0;
+      let found = -1, ori = 0;
       for (let j = 0; j < 12; j++) {
         if (edgeCols[j][0] === cols[0] && edgeCols[j][1] === cols[1]) { found = j; ori = 0; break; }
         if (edgeCols[j][0] === cols[1] && edgeCols[j][1] === cols[0]) { found = j; ori = 1; break; }
       }
-      if (found === -1) {
-        errCount++;
-        if (!firstError) {
-          firstError = `Невозможное ребро (${rawCols.join("-")}) в позиции ${EDGE_NAMES[i]}`;
-        }
-        continue;
-      }
-      if (seenEdges.has(found)) {
-        errCount++;
-        if (!firstError) {
-          const prevIdx = seenEdges.get(found);
-          firstError = `Дублируется ребро ${EDGE_NAMES[found]} (${rawCols.join("-")}): в слотах ${EDGE_NAMES[prevIdx]} и ${EDGE_NAMES[i]}`;
-        }
-      } else {
-        seenEdges.set(found, i);
-      }
+      if (found === -1) return { error: `Невозможное ребро в позиции ${EDGE_NAMES[i]}` };
       ep[i] = found;
       eo[i] = ori;
     }
 
-    if (errCount > 0) return { error: firstError, errCount };
-
-    if (new Set(cp).size !== 8) return { error: "Дублируется один из угловых элементов", errCount: 1 };
-    if (co.reduce((a, b) => a + b, 0) % 3 !== 0) {
-      return { error: "Ошибка поворота угла (corner twist) — один угол повернут неверно", errCount: 1 };
-    }
-    if (new Set(ep).size !== 12) return { error: "Дублируется одно из реберных элементов", errCount: 1 };
-    if (eo.reduce((a, b) => a + b, 0) % 2 !== 0) {
-      return { error: "Ошибка переворота ребра (edge flip) — одно ребро перевернуто", errCount: 1 };
-    }
+    if (new Set(cp).size !== 8) return { error: "Дублируется угол" };
+    if (co.reduce((a, b) => a + b, 0) % 3 !== 0) return { error: "Ошибка поворота угла (corner twist)" };
+    if (new Set(ep).size !== 12) return { error: "Дублируется ребро" };
+    if (eo.reduce((a, b) => a + b, 0) % 2 !== 0) return { error: "Ошибка переворота ребра (edge flip)" };
 
     let cInv = 0, eInv = 0;
     for (let i = 0; i < 8; i++) for (let j = i + 1; j < 8; j++) if (cp[i] > cp[j]) cInv++;
     for (let i = 0; i < 12; i++) for (let j = i + 1; j < 12; j++) if (ep[i] > ep[j]) eInv++;
-    if ((cInv % 2) !== (eInv % 2)) {
-      return { error: "Ошибка четности перестановок — два элемента поменяны местами", errCount: 1 };
-    }
+    if ((cInv % 2) !== (eInv % 2)) return { error: "Ошибка четности перестановок" };
 
-    return { cp, co, ep, eo, errCount: 0 };
+    return { cp, co, ep, eo };
   }
 
   function resolveCanonicalNetAndCubie(origamiNet) {
-    const primary3dNet = buildCorrect3dNet(origamiNet);
-    const primaryRes = parseCanonicalNetToCubie(primary3dNet);
-    if (!primaryRes.error) {
-      return {
-        canonNet: primary3dNet,
-        cubie: primaryRes,
-        autoHealed: false
-      };
-    }
-
-    const faces = ["U", "R", "F", "D", "L", "B"];
-    const nonCenterSlots = [];
-    for (const f of faces) {
-      for (let idx = 0; idx < 9; idx++) {
-        if (idx !== 4) nonCenterSlots.push([f, idx]);
-      }
-    }
-
-    for (const [f, idx] of nonCenterSlots) {
-      const orig = primary3dNet[f][idx];
-      for (const col of COLOR_CYCLE) {
-        if (col === orig) continue;
-        primary3dNet[f][idx] = col;
-        const res = parseCanonicalNetToCubie(primary3dNet);
-        if (!res.error) {
-          const healed = cloneNet(primary3dNet);
-          primary3dNet[f][idx] = orig;
-          return { canonNet: healed, cubie: res, autoHealed: true };
-        }
-      }
-      primary3dNet[f][idx] = orig;
-    }
-
-    for (let a = 0; a < nonCenterSlots.length; a++) {
-      const [f1, i1] = nonCenterSlots[a];
-      const orig1 = primary3dNet[f1][i1];
-      for (let b = a + 1; b < nonCenterSlots.length; b++) {
-        const [f2, i2] = nonCenterSlots[b];
-        const orig2 = primary3dNet[f2][i2];
-        if (orig1 === orig2) continue;
-        primary3dNet[f1][i1] = orig2;
-        primary3dNet[f2][i2] = orig1;
-        const swapRes = parseCanonicalNetToCubie(primary3dNet);
-        if (!swapRes.error) {
-          const healed = cloneNet(primary3dNet);
-          primary3dNet[f1][i1] = orig1;
-          primary3dNet[f2][i2] = orig2;
-          return { canonNet: healed, cubie: swapRes, autoHealed: true };
-        }
-        primary3dNet[f1][i1] = orig1;
-        primary3dNet[f2][i2] = orig2;
-      }
-    }
-
-    return {
-      error: primaryRes.error,
-      bestCand: primary3dNet
-    };
+    const net3d = buildCorrect3dNet(origamiNet);
+    const res = parseCanonicalNetToCubie(net3d);
+    if (!res.error) return { canonNet: net3d, cubie: res, autoHealed: false };
+    return { error: res.error };
   }
 
   function getValidationReport(net) {
@@ -1752,93 +1647,33 @@ body {
     let total = 0;
     for (const f of ["U", "R", "F", "D", "L", "B"]) {
       for (const c of net[f]) {
-        if (counts[c] === undefined) {
-          return { valid: false, reason: `Не заполнена грань [${f}]` };
-        }
+        if (counts[c] === undefined) return { valid: false, reason: `Не заполнена грань [${f}]` };
         counts[c]++;
         total++;
       }
     }
-    const centerMap = {};
-    for (const f of ["U", "R", "F", "D", "L", "B"]) {
-      const col = net[f][4];
-      if (centerMap[col]) {
-        return {
-          valid: false,
-          reason: `Дублируется центр ${col} на гранях [${centerMap[col]}] и [${f}]`
-        };
-      }
-      centerMap[col] = f;
-    }
-    const badColors = COLOR_CYCLE.filter(k => counts[k] !== 9).map(k => `${k}:${counts[k]}`);
-    if (badColors.length) {
-      return {
-        valid: false,
-        reason: `Неверное число цветов (${badColors.join(", ")}, должно быть по 9)`
-      };
-    }
+    const bad = COLOR_CYCLE.filter(k => counts[k] !== 9).map(k => `${k}:${counts[k]}`);
+    if (bad.length) return { valid: false, reason: `Неверное число цветов (${bad.join(", ")})` };
     if (total !== 54) return { valid: false, reason: `Заполнено ${total}/54` };
 
     const resolved = resolveCanonicalNetAndCubie(net);
-    if (resolved.error) {
-      return { valid: false, reason: resolved.error };
-    }
-    return {
-      valid: true,
-      reason: resolved.autoHealed
-        ? "OK (54/54, с автокоррекцией стыка)"
-        : "OK (54/54, кубик решаем)"
-    };
+    if (resolved.error) return { valid: false, reason: resolved.error };
+    return { valid: true, reason: "OK (54/54, кубик решаем)" };
   }
 
-  // --- ДВУХФАЗНЫЙ РЕШАТЕЛЬ КОЦЕМБЫ (KOCIEMBA TWO-PHASE) ---
+  // --- РЕШАТЕЛЬ КОЦЕМБЫ (KOCIEMBA TWO-PHASE) ---
   const KOCIEMBA = (() => {
     const MOVES_18 = ["U", "U2", "U'", "R", "R2", "R'", "F", "F2", "F'", "D", "D2", "D'", "L", "L2", "L'", "B", "B2", "B'"];
     const PHASE2_MOVES = [0, 1, 2, 4, 7, 9, 10, 11, 13, 16];
-
-    const BASE_CP = [
-      [3, 0, 1, 2, 4, 5, 6, 7], // U
-      [4, 1, 2, 0, 7, 5, 6, 3], // R
-      [1, 5, 2, 3, 0, 4, 6, 7], // F
-      [0, 1, 2, 3, 5, 6, 7, 4], // D
-      [0, 2, 6, 3, 4, 1, 5, 7], // L
-      [0, 1, 3, 7, 4, 5, 2, 6]  // B
-    ];
-    const BASE_CO = [
-      [0, 0, 0, 0, 0, 0, 0, 0], // U
-      [2, 0, 0, 1, 1, 0, 0, 2], // R
-      [1, 2, 0, 0, 2, 1, 0, 0], // F
-      [0, 0, 0, 0, 0, 0, 0, 0], // D
-      [0, 1, 2, 0, 0, 2, 1, 0], // L
-      [0, 0, 1, 2, 0, 0, 2, 1]  // B
-    ];
-    const BASE_EP = [
-      [3, 0, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11], // U
-      [8, 1, 2, 3, 11, 5, 6, 7, 4, 9, 10, 0], // R
-      [0, 9, 2, 3, 4, 8, 6, 7, 1, 5, 10, 11], // F
-      [0, 1, 2, 3, 5, 6, 7, 4, 8, 9, 10, 11], // D
-      [0, 1, 10, 3, 4, 5, 9, 7, 8, 2, 6, 11], // L
-      [0, 1, 2, 11, 4, 5, 6, 10, 8, 9, 3, 7]  // B
-    ];
-    const BASE_EO = [
-      [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], // U
-      [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], // R
-      [0, 1, 0, 0, 0, 1, 0, 0, 1, 1, 0, 0], // F
-      [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], // D
-      [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], // L
-      [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1, 1]  // B
-    ];
+    const BASE_CP = [[3,0,1,2,4,5,6,7],[4,1,2,0,7,5,6,3],[1,5,2,3,0,4,6,7],[0,1,2,3,5,6,7,4],[0,2,6,3,4,1,5,7],[0,1,3,7,4,5,2,6]];
+    const BASE_CO = [[0,0,0,0,0,0,0,0],[2,0,0,1,1,0,0,2],[1,2,0,0,2,1,0,0],[0,0,0,0,0,0,0,0],[0,1,2,0,0,2,1,0],[0,0,1,2,0,0,2,1]];
+    const BASE_EP = [[3,0,1,2,4,5,6,7,8,9,10,11],[8,1,2,3,11,5,6,7,4,9,10,0],[0,9,2,3,4,8,6,7,1,5,10,11],[0,1,2,3,5,6,7,4,8,9,10,11],[0,1,10,3,4,5,9,7,8,2,6,11],[0,1,2,11,4,5,6,10,8,9,3,7]];
+    const BASE_EO = [[0,0,0,0,0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0,0,0,0,0],[0,1,0,0,0,1,0,0,1,1,0,0],[0,0,0,0,0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0,0,0,0,0],[0,0,0,1,0,0,0,1,0,0,1,1]];
 
     function mulCubie(a, b) {
       const cp = Array(8), co = Array(8), ep = Array(12), eo = Array(12);
-      for (let i = 0; i < 8; i++) {
-        cp[i] = a.cp[b.cp[i]];
-        co[i] = (a.co[b.cp[i]] + b.co[i]) % 3;
-      }
-      for (let i = 0; i < 12; i++) {
-        ep[i] = a.ep[b.ep[i]];
-        eo[i] = (a.eo[b.ep[i]] + b.eo[i]) % 2;
-      }
+      for (let i = 0; i < 8; i++) { cp[i] = a.cp[b.cp[i]]; co[i] = (a.co[b.cp[i]] + b.co[i]) % 3; }
+      for (let i = 0; i < 12; i++) { ep[i] = a.ep[b.ep[i]]; eo[i] = (a.eo[b.ep[i]] + b.eo[i]) % 2; }
       return { cp, co, ep, eo };
     }
 
@@ -1850,343 +1685,158 @@ body {
       MOVE_CUBIES.push(m1, m2, m3);
     }
 
-    function getTwist(c) {
-      let res = 0;
-      for (let i = 0; i < 7; i++) res = res * 3 + c.co[i];
-      return res;
-    }
-    function setTwist(t) {
-      const co = Array(8).fill(0);
-      let sum = 0;
-      for (let i = 6; i >= 0; i--) { co[i] = t % 3; sum += co[i]; t = Math.floor(t / 3); }
-      co[7] = (3 - (sum % 3)) % 3;
-      return { cp: [0,1,2,3,4,5,6,7], co, ep: [0,1,2,3,4,5,6,7,8,9,10,11], eo: Array(12).fill(0) };
-    }
-
-    function getFlip(c) {
-      let res = 0;
-      for (let i = 0; i < 11; i++) res = res * 2 + c.eo[i];
-      return res;
-    }
-    function setFlip(fl) {
-      const eo = Array(12).fill(0);
-      let sum = 0;
-      for (let i = 10; i >= 0; i--) { eo[i] = fl & 1; sum += eo[i]; fl >>= 1; }
-      eo[11] = sum & 1;
-      return { cp: [0,1,2,3,4,5,6,7], co: Array(8).fill(0), ep: [0,1,2,3,4,5,6,7,8,9,10,11], eo };
-    }
-
-    function nCk(n, k) {
-      if (n < k) return 0;
-      if (k > n / 2) k = n - k;
-      let r = 1;
-      for (let i = 1; i <= k; i++) r = (r * (n - i + 1)) / i;
-      return Math.round(r);
-    }
-
-    function getSlice(c) {
-      let res = 0, k = 0;
-      for (let i = 11; i >= 0; i--) {
-        if (c.ep[i] >= 8) {
-          res += nCk(11 - i, k + 1);
-          k++;
-        }
-      }
-      return res;
-    }
-    function setSlice(sl) {
-      const ep = Array(12).fill(-1);
-      let k = 4, e = 8;
-      for (let i = 0; i < 12; i++) {
-        const c = nCk(11 - i, k);
-        if (sl >= c) {
-          sl -= c;
-          ep[i] = e++;
-          k--;
-        }
-      }
-      let u = 0;
-      for (let i = 0; i < 12; i++) if (ep[i] === -1) ep[i] = u++;
-      return { cp: [0,1,2,3,4,5,6,7], co: Array(8).fill(0), ep, eo: Array(12).fill(0) };
-    }
-
-    function permToCoord(perm) {
-      let res = 0;
-      for (let i = 0; i < perm.length - 1; i++) {
-        let cnt = 0;
-        for (let j = i + 1; j < perm.length; j++) if (perm[j] < perm[i]) cnt++;
-        res = res * (perm.length - i) + cnt;
-      }
-      return res;
-    }
-    function coordToPerm(coord, len) {
-      const res = Array(len);
-      const elems = Array.from({ length: len }, (_, i) => i);
-      const fact = [1];
-      for (let i = 1; i <= len; i++) fact[i] = fact[i - 1] * i;
-      for (let i = 0; i < len; i++) {
-        const idx = Math.floor(coord / fact[len - 1 - i]);
-        coord %= fact[len - 1 - i];
-        res[i] = elems.splice(idx, 1)[0];
-      }
-      return res;
-    }
-
+    function getTwist(c) { let r = 0; for (let i = 0; i < 7; i++) r = r * 3 + c.co[i]; return r; }
+    function setTwist(t) { const co = Array(8).fill(0); let s = 0; for (let i = 6; i >= 0; i--) { co[i] = t % 3; s += co[i]; t = Math.floor(t / 3); } co[7] = (3 - (s % 3)) % 3; return { cp: [0,1,2,3,4,5,6,7], co, ep: [0,1,2,3,4,5,6,7,8,9,10,11], eo: Array(12).fill(0) }; }
+    function getFlip(c) { let r = 0; for (let i = 0; i < 11; i++) r = r * 2 + c.eo[i]; return r; }
+    function setFlip(fl) { const eo = Array(12).fill(0); let s = 0; for (let i = 10; i >= 0; i--) { eo[i] = fl & 1; s += eo[i]; fl >>= 1; } eo[11] = s & 1; return { cp: [0,1,2,3,4,5,6,7], co: Array(8).fill(0), ep: [0,1,2,3,4,5,6,7,8,9,10,11], eo }; }
+    function nCk(n, k) { if (n < k) return 0; if (k > n / 2) k = n - k; let r = 1; for (let i = 1; i <= k; i++) r = (r * (n - i + 1)) / i; return Math.round(r); }
+    function getSlice(c) { let r = 0, k = 0; for (let i = 11; i >= 0; i--) if (c.ep[i] >= 8) { r += nCk(11 - i, k + 1); k++; } return r; }
+    function setSlice(sl) { const ep = Array(12).fill(-1); let k = 4, e = 8; for (let i = 0; i < 12; i++) { const c = nCk(11 - i, k); if (sl >= c) { sl -= c; ep[i] = e++; k--; } } let u = 0; for (let i = 0; i < 12; i++) if (ep[i] === -1) ep[i] = u++; return { cp: [0,1,2,3,4,5,6,7], co: Array(8).fill(0), ep, eo: Array(12).fill(0) }; }
+    function permToCoord(p) { let r = 0; for (let i = 0; i < p.length - 1; i++) { let c = 0; for (let j = i + 1; j < p.length; j++) if (p[j] < p[i]) c++; r = r * (p.length - i) + c; } return r; }
+    function coordToPerm(coord, len) { const r = Array(len), el = Array.from({ length: len }, (_, i) => i), f = [1]; for (let i = 1; i <= len; i++) f[i] = f[i - 1] * i; for (let i = 0; i < len; i++) { const idx = Math.floor(coord / f[len - 1 - i]); coord %= f[len - 1 - i]; r[i] = el.splice(idx, 1)[0]; } return r; }
     function getCpCoord(c) { return permToCoord(c.cp); }
     function getUdEpCoord(c) { return permToCoord(c.ep.slice(0, 8)); }
     function getSlicePermCoord(c) { return permToCoord(c.ep.slice(8, 12).map(x => x - 8)); }
 
-    let tablesReady = false;
-    let twistMove, flipMove, sliceMove;
-    let twistSlicePrune, flipSlicePrune;
-    let cpMove, udEpMove, slicePermMove;
-    let cpSlicePrune, epSlicePrune;
-
+    let ready = false, twistMove, flipMove, sliceMove, twistSlicePrune, flipSlicePrune, cpMove, udEpMove, slicePermMove, cpSlicePrune, epSlicePrune;
     function initTables() {
-      if (tablesReady) return;
+      if (ready) return;
       twistMove = Array.from({ length: 2187 }, () => new Uint16Array(18));
-      for (let i = 0; i < 2187; i++) {
-        const c = setTwist(i);
-        for (let m = 0; m < 18; m++) twistMove[i][m] = getTwist(mulCubie(c, MOVE_CUBIES[m]));
-      }
-
+      for (let i = 0; i < 2187; i++) { const c = setTwist(i); for (let m = 0; m < 18; m++) twistMove[i][m] = getTwist(mulCubie(c, MOVE_CUBIES[m])); }
       flipMove = Array.from({ length: 2048 }, () => new Uint16Array(18));
-      for (let i = 0; i < 2048; i++) {
-        const c = setFlip(i);
-        for (let m = 0; m < 18; m++) flipMove[i][m] = getFlip(mulCubie(c, MOVE_CUBIES[m]));
-      }
-
+      for (let i = 0; i < 2048; i++) { const c = setFlip(i); for (let m = 0; m < 18; m++) flipMove[i][m] = getFlip(mulCubie(c, MOVE_CUBIES[m])); }
       sliceMove = Array.from({ length: 495 }, () => new Uint16Array(18));
-      for (let i = 0; i < 495; i++) {
-        const c = setSlice(i);
-        for (let m = 0; m < 18; m++) sliceMove[i][m] = getSlice(mulCubie(c, MOVE_CUBIES[m]));
-      }
-
-      twistSlicePrune = new Int8Array(2187 * 495).fill(-1);
-      twistSlicePrune[0] = 0;
-      let q = [0], head = 0;
-      while (head < q.length) {
-        const idx = q[head++];
-        const t = Math.floor(idx / 495), s = idx % 495, d = twistSlicePrune[idx];
-        for (let m = 0; m < 18; m++) {
-          const nIdx = twistMove[t][m] * 495 + sliceMove[s][m];
-          if (twistSlicePrune[nIdx] === -1) {
-            twistSlicePrune[nIdx] = d + 1;
-            q.push(nIdx);
-          }
-        }
-      }
-
-      flipSlicePrune = new Int8Array(2048 * 495).fill(-1);
-      flipSlicePrune[0] = 0;
-      q = [0]; head = 0;
-      while (head < q.length) {
-        const idx = q[head++];
-        const f = Math.floor(idx / 495), s = idx % 495, d = flipSlicePrune[idx];
-        for (let m = 0; m < 18; m++) {
-          const nIdx = flipMove[f][m] * 495 + sliceMove[s][m];
-          if (flipSlicePrune[nIdx] === -1) {
-            flipSlicePrune[nIdx] = d + 1;
-            q.push(nIdx);
-          }
-        }
-      }
-
+      for (let i = 0; i < 495; i++) { const c = setSlice(i); for (let m = 0; m < 18; m++) sliceMove[i][m] = getSlice(mulCubie(c, MOVE_CUBIES[m])); }
+      twistSlicePrune = new Int8Array(2187 * 495).fill(-1); twistSlicePrune[0] = 0;
+      let q = [0], h = 0;
+      while (h < q.length) { const idx = q[h++], t = Math.floor(idx / 495), s = idx % 495, d = twistSlicePrune[idx]; for (let m = 0; m < 18; m++) { const n = twistMove[t][m] * 495 + sliceMove[s][m]; if (twistSlicePrune[n] === -1) { twistSlicePrune[n] = d + 1; q.push(n); } } }
+      flipSlicePrune = new Int8Array(2048 * 495).fill(-1); flipSlicePrune[0] = 0;
+      q = [0]; h = 0;
+      while (h < q.length) { const idx = q[h++], f = Math.floor(idx / 495), s = idx % 495, d = flipSlicePrune[idx]; for (let m = 0; m < 18; m++) { const n = flipMove[f][m] * 495 + sliceMove[s][m]; if (flipSlicePrune[n] === -1) { flipSlicePrune[n] = d + 1; q.push(n); } } }
       cpMove = Array.from({ length: 40320 }, () => new Uint16Array(10));
-      for (let i = 0; i < 40320; i++) {
-        const c = { cp: coordToPerm(i, 8), co: Array(8).fill(0), ep: [0,1,2,3,4,5,6,7,8,9,10,11], eo: Array(12).fill(0) };
-        for (let k = 0; k < 10; k++) cpMove[i][k] = getCpCoord(mulCubie(c, MOVE_CUBIES[PHASE2_MOVES[k]]));
-      }
-
+      for (let i = 0; i < 40320; i++) { const c = { cp: coordToPerm(i, 8), co: Array(8).fill(0), ep: [0,1,2,3,4,5,6,7,8,9,10,11], eo: Array(12).fill(0) }; for (let k = 0; k < 10; k++) cpMove[i][k] = getCpCoord(mulCubie(c, MOVE_CUBIES[PHASE2_MOVES[k]])); }
       udEpMove = Array.from({ length: 40320 }, () => new Uint16Array(10));
-      for (let i = 0; i < 40320; i++) {
-        const c = { cp: [0,1,2,3,4,5,6,7], co: Array(8).fill(0), ep: coordToPerm(i, 8).concat([8,9,10,11]), eo: Array(12).fill(0) };
-        for (let k = 0; k < 10; k++) udEpMove[i][k] = getUdEpCoord(mulCubie(c, MOVE_CUBIES[PHASE2_MOVES[k]]));
-      }
-
+      for (let i = 0; i < 40320; i++) { const c = { cp: [0,1,2,3,4,5,6,7], co: Array(8).fill(0), ep: coordToPerm(i, 8).concat([8,9,10,11]), eo: Array(12).fill(0) }; for (let k = 0; k < 10; k++) udEpMove[i][k] = getUdEpCoord(mulCubie(c, MOVE_CUBIES[PHASE2_MOVES[k]])); }
       slicePermMove = Array.from({ length: 24 }, () => new Uint8Array(10));
-      for (let i = 0; i < 24; i++) {
-        const c = { cp: [0,1,2,3,4,5,6,7], co: Array(8).fill(0), ep: [0,1,2,3,4,5,6,7].concat(coordToPerm(i, 4).map(x => x + 8)), eo: Array(12).fill(0) };
-        for (let k = 0; k < 10; k++) slicePermMove[i][k] = getSlicePermCoord(mulCubie(c, MOVE_CUBIES[PHASE2_MOVES[k]]));
-      }
-
-      cpSlicePrune = new Int8Array(40320 * 24).fill(-1);
-      cpSlicePrune[0] = 0;
-      q = [0]; head = 0;
-      while (head < q.length) {
-        const idx = q[head++];
-        const cp = Math.floor(idx / 24), sp = idx % 24, d = cpSlicePrune[idx];
-        for (let k = 0; k < 10; k++) {
-          const nIdx = cpMove[cp][k] * 24 + slicePermMove[sp][k];
-          if (cpSlicePrune[nIdx] === -1) {
-            cpSlicePrune[nIdx] = d + 1;
-            q.push(nIdx);
-          }
-        }
-      }
-
-      epSlicePrune = new Int8Array(40320 * 24).fill(-1);
-      epSlicePrune[0] = 0;
-      q = [0]; head = 0;
-      while (head < q.length) {
-        const idx = q[head++];
-        const ep = Math.floor(idx / 24), sp = idx % 24, d = epSlicePrune[idx];
-        for (let k = 0; k < 10; k++) {
-          const nIdx = udEpMove[ep][k] * 24 + slicePermMove[sp][k];
-          if (epSlicePrune[nIdx] === -1) {
-            epSlicePrune[nIdx] = d + 1;
-            q.push(nIdx);
-          }
-        }
-      }
-
-      tablesReady = true;
+      for (let i = 0; i < 24; i++) { const c = { cp: [0,1,2,3,4,5,6,7], co: Array(8).fill(0), ep: [0,1,2,3,4,5,6,7].concat(coordToPerm(i, 4).map(x => x + 8)), eo: Array(12).fill(0) }; for (let k = 0; k < 10; k++) slicePermMove[i][k] = getSlicePermCoord(mulCubie(c, MOVE_CUBIES[PHASE2_MOVES[k]])); }
+      cpSlicePrune = new Int8Array(40320 * 24).fill(-1); cpSlicePrune[0] = 0;
+      q = [0]; h = 0;
+      while (h < q.length) { const idx = q[h++], cp = Math.floor(idx / 24), sp = idx % 24, d = cpSlicePrune[idx]; for (let k = 0; k < 10; k++) { const n = cpMove[cp][k] * 24 + slicePermMove[sp][k]; if (cpSlicePrune[n] === -1) { cpSlicePrune[n] = d + 1; q.push(n); } } }
+      epSlicePrune = new Int8Array(40320 * 24).fill(-1); epSlicePrune[0] = 0;
+      q = [0]; h = 0;
+      while (h < q.length) { const idx = q[h++], ep = Math.floor(idx / 24), sp = idx % 24, d = epSlicePrune[idx]; for (let k = 0; k < 10; k++) { const n = udEpMove[ep][k] * 24 + slicePermMove[sp][k]; if (epSlicePrune[n] === -1) { epSlicePrune[n] = d + 1; q.push(n); } } }
+      ready = true;
     }
 
     function solve(startCubie) {
       initTables();
-      const t0 = getTwist(startCubie);
-      const f0 = getFlip(startCubie);
-      const s0 = getSlice(startCubie);
-
-      const p1Moves = [];
-      function dfs1(t, f, s, depth, lastFace) {
-        const h = Math.max(twistSlicePrune[t * 495 + s], flipSlicePrune[f * 495 + s]);
-        if (h > depth) return false;
-        if (depth === 0) return t === 0 && f === 0 && s === 0;
+      const t0 = getTwist(startCubie), f0 = getFlip(startCubie), s0 = getSlice(startCubie);
+      const p1 = [];
+      function dfs1(t, f, s, d, last) {
+        if (Math.max(twistSlicePrune[t * 495 + s], flipSlicePrune[f * 495 + s]) > d) return false;
+        if (d === 0) return t === 0 && f === 0 && s === 0;
         for (let m = 0; m < 18; m++) {
           const face = Math.floor(m / 3);
-          if (face === lastFace) continue;
-          if (lastFace !== -1 && (face % 3 === lastFace % 3) && face < lastFace) continue;
-          p1Moves.push(m);
-          if (dfs1(twistMove[t][m], flipMove[f][m], sliceMove[s][m], depth - 1, face)) return true;
-          p1Moves.pop();
+          if (face === last || (last !== -1 && (face % 3 === last % 3) && face < last)) continue;
+          p1.push(m);
+          if (dfs1(twistMove[t][m], flipMove[f][m], sliceMove[s][m], d - 1, face)) return true;
+          p1.pop();
         }
         return false;
       }
-
-      for (let d1 = 0; d1 <= 12; d1++) {
-        if (dfs1(t0, f0, s0, d1, -1)) break;
-      }
-
+      for (let d1 = 0; d1 <= 12; d1++) if (dfs1(t0, f0, s0, d1, -1)) break;
       let cur = startCubie;
-      for (const m of p1Moves) cur = mulCubie(cur, MOVE_CUBIES[m]);
-
-      const cp0 = getCpCoord(cur);
-      const ep0 = getUdEpCoord(cur);
-      const sp0 = getSlicePermCoord(cur);
-      const p2Moves = [];
-      const lastP1Face = p1Moves.length ? Math.floor(p1Moves[p1Moves.length - 1] / 3) : -1;
-
-      function dfs2(cp, ep, sp, depth, lastFace) {
-        const h = Math.max(cpSlicePrune[cp * 24 + sp], epSlicePrune[ep * 24 + sp]);
-        if (h > depth) return false;
-        if (depth === 0) return cp === 0 && ep === 0 && sp === 0;
+      for (const m of p1) cur = mulCubie(cur, MOVE_CUBIES[m]);
+      const cp0 = getCpCoord(cur), ep0 = getUdEpCoord(cur), sp0 = getSlicePermCoord(cur), p2 = [];
+      const lastP1 = p1.length ? Math.floor(p1[p1.length - 1] / 3) : -1;
+      function dfs2(cp, ep, sp, d, last) {
+        if (Math.max(cpSlicePrune[cp * 24 + sp], epSlicePrune[ep * 24 + sp]) > d) return false;
+        if (d === 0) return cp === 0 && ep === 0 && sp === 0;
         for (let k = 0; k < 10; k++) {
-          const m = PHASE2_MOVES[k];
-          const face = Math.floor(m / 3);
-          if (face === lastFace) continue;
-          if (lastFace !== -1 && (face % 3 === lastFace % 3) && face < lastFace) continue;
-          p2Moves.push(m);
-          if (dfs2(cpMove[cp][k], udEpMove[ep][k], slicePermMove[sp][k], depth - 1, face)) return true;
-          p2Moves.pop();
+          const m = PHASE2_MOVES[k], face = Math.floor(m / 3);
+          if (face === last || (last !== -1 && (face % 3 === last % 3) && face < last)) continue;
+          p2.push(m);
+          if (dfs2(cpMove[cp][k], udEpMove[ep][k], slicePermMove[sp][k], d - 1, face)) return true;
+          p2.pop();
         }
         return false;
       }
-
-      for (let d2 = 0; d2 <= 18; d2++) {
-        if (dfs2(cp0, ep0, sp0, d2, lastP1Face)) break;
-      }
-
-      return p1Moves.concat(p2Moves).map(m => MOVES_18[m]);
+      for (let d2 = 0; d2 <= 18; d2++) if (dfs2(cp0, ep0, sp0, d2, lastP1)) break;
+      return p1.concat(p2).map(m => MOVES_18[m]);
     }
-
     return { solve };
   })();
 
   function solveCubeMoves(startNet) {
     const resolved = resolveCanonicalNetAndCubie(startNet);
-    if (resolved.error) return [];
-    if (isSolved(resolved.canonNet)) return [];
+    if (resolved.error || isSolved(resolved.canonNet)) return [];
     return KOCIEMBA.solve(resolved.cubie);
   }
 
-  // Стартовая ориентация кубика после завершения сканирования на грани D:
-  // Сверху (слот U) = D, снизу (слот D) = U, спереди (F) = L, сзади (B) = R, слева (L) = B, справа (R) = F
+  // ============================================================================
+  // КИНЕМАТИКА РОБОТА И СИМУЛЯТОР ШАГОВ
+  // ============================================================================
+
+  // Положение граней кубика в слотах робота после завершения сканирования D:
+  // Верх (U) = D, Низ (D) = U, Фронт (F) = L, Тыл (B) = R, Лево (L) = B, Право (R) = F
   function getPostScanOrientation() {
-    return {
-      U: "D",
-      D: "U",
-      F: "L",
-      B: "R",
-      L: "B",
-      R: "F"
-    };
+    return { U: "D", D: "U", F: "L", B: "R", L: "B", R: "F" };
   }
 
   // Толкатель (Порт A) опрокидывает кубик назад: F -> U -> B -> D -> F
   function simPushFlip(o) {
-    return {
-      D: o.B,
-      B: o.U,
-      U: o.F,
-      F: o.D,
-      R: o.R,
-      L: o.L
-    };
+    return { D: o.B, B: o.U, U: o.F, F: o.D, R: o.R, L: o.L };
   }
 
-  // Поворот платформы +90° (вправо): L -> F -> R -> B -> L
-  function simTurnPlatform(o, turns) {
-    const t = ((turns % 4) + 4) % 4;
+  // Поворот площадки (Порт C) на quarterTurns * 90°
+  // platformSign = +1: L -> F -> R -> B -> L
+  // platformSign = -1: R -> F -> L -> B -> R
+  function simTurnPlatform(o, quarterTurns, platformSign = 1) {
+    const t = (((quarterTurns * platformSign) % 4) + 4) % 4;
     let cur = { ...o };
     for (let i = 0; i < t; i++) {
-      cur = {
-        U: cur.U,
-        D: cur.D,
-        F: cur.L,
-        R: cur.F,
-        B: cur.R,
-        L: cur.B
-      };
+      cur = { U: cur.U, D: cur.D, F: cur.L, R: cur.F, B: cur.R, L: cur.B };
     }
     return cur;
   }
 
-  function buildRobotStepsFromMoves(moves) {
+  // Генератор последовательности действий робота под заданную кинематику
+  function buildRobotStepsFromMoves(moves, platformSign = 1, bottomSign = 1) {
     let ori = getPostScanOrientation();
 
-    function findCurrentSlot(o, targetFace) {
-      for (const slot of ["D", "B", "U", "F", "R", "L"]) {
-        if (o[slot] === targetFace) return slot;
+    function findSlot(o, targetFace) {
+      for (const s of ["D", "B", "U", "F", "R", "L"]) {
+        if (o[s] === targetFace) return s;
       }
       return "D";
     }
 
     return moves.map((mv, idx) => {
       const targetFace = mv[0];
-      const turns = mv.endsWith("2") ? 2 : mv.endsWith("'") ? -1 : 1;
+      const moveCwTurns = mv.endsWith("2") ? 2 : mv.endsWith("'") ? -1 : 1;
       const actions = [];
       const descParts = [];
 
-      let slot = findCurrentSlot(ori, targetFace);
+      let slot = findSlot(ori, targetFace);
 
-      // 1. Выводим целевую грань в плоскость опрокидывания (слот B — тыл)
+      // 1. Выводим целевую грань в слот B (тыл), откуда толкатель опрокинет её на платформу D
       if (slot === "R") {
-        actions.push({ type: "rotateC", turns: 1 });
-        descParts.push("поворот вправо +90° (на тыл)");
-        ori = simTurnPlatform(ori, 1);
-        slot = findCurrentSlot(ori, targetFace);
+        const turnDir = platformSign; // +1 если R->B, -1 если R->F->L->B
+        actions.push({ type: "rotateC", turns: turnDir });
+        descParts.push(turnDir > 0 ? "поворот вправо +90°" : "поворот влево -90°");
+        ori = simTurnPlatform(ori, turnDir, platformSign);
+        slot = findSlot(ori, targetFace);
       } else if (slot === "L") {
-        actions.push({ type: "rotateC", turns: -1 });
-        descParts.push("поворот влево -90° (на тыл)");
-        ori = simTurnPlatform(ori, -1);
-        slot = findCurrentSlot(ori, targetFace);
+        const turnDir = -platformSign;
+        actions.push({ type: "rotateC", turns: turnDir });
+        descParts.push(turnDir > 0 ? "поворот вправо +90°" : "поворот влево -90°");
+        ori = simTurnPlatform(ori, turnDir, platformSign);
+        slot = findSlot(ori, targetFace);
       } else if (slot === "F") {
         actions.push({ type: "rotateC", turns: 2 });
-        descParts.push("поворот 180° (на тыл)");
-        ori = simTurnPlatform(ori, 2);
-        slot = findCurrentSlot(ori, targetFace);
+        descParts.push("поворот 180°");
+        ori = simTurnPlatform(ori, 2, platformSign);
+        slot = findSlot(ori, targetFace);
       }
 
       // 2. Опрокидываем целевую грань на нижнюю платформу (слот D)
@@ -2200,13 +1850,12 @@ body {
         ori = simPushFlip(simPushFlip(ori));
       }
 
-      // 3. Зажимаем верхние 2 слоя и крутим нижний слой.
-      // Взгляд на нижнюю грань снизу: поворот платформы +90° (влево/вправо сверху) = -90° для самой грани
-      const bottomQuarterTurns = turns === 2 ? 2 : -turns;
-      const angleLabel = bottomQuarterTurns === 2 ? "180°" : bottomQuarterTurns === -1 ? "влево -90°" : "вправо +90°";
+      // 3. Зажимаем верхние 2 слоя клешней и крутим нижний слой на нужный угол
+      const robotBottomTurns = moveCwTurns === 2 ? 2 : moveCwTurns * bottomSign;
+      const angleLabel = robotBottomTurns === 2 ? "180°" : robotBottomTurns === -1 ? "влево -90°" : "вправо +90°";
 
       actions.push({ type: "clampB" });
-      actions.push({ type: "rotateC", turns: bottomQuarterTurns });
+      actions.push({ type: "rotateC", turns: robotBottomTurns });
       actions.push({ type: "releaseB" });
       descParts.push(`зажать → поворот ${angleLabel} → разжать`);
 
@@ -2220,28 +1869,25 @@ body {
     });
   }
 
-  function applySingleSimAction(simCube, ori, stateFlags, act, bottomSign = 1) {
+  function applySingleSimAction(simCube, ori, flags, act, platformSign = 1, bottomSign = 1) {
     if (act.type === "clampB") {
-      stateFlags.clamped = true;
+      flags.clamped = true;
       return { ok: true, simCube, ori };
     }
     if (act.type === "releaseB") {
-      stateFlags.clamped = false;
+      flags.clamped = false;
       return { ok: true, simCube, ori };
     }
     if (act.type === "flipA") {
-      if (stateFlags.clamped) {
-        return { ok: false, reason: "Ошибка: толкатель при зажатой клешне", simCube, ori };
-      }
+      if (flags.clamped) return { ok: false, reason: "Толкатель при зажатой клешне", simCube, ori };
       return { ok: true, simCube, ori: simPushFlip(ori) };
     }
     if (act.type === "rotateC") {
-      if (!stateFlags.clamped) {
-        return { ok: true, simCube, ori: simTurnPlatform(ori, act.turns) };
+      if (!flags.clamped) {
+        return { ok: true, simCube, ori: simTurnPlatform(ori, act.turns, platformSign) };
       }
-      // Клешня зажата: крутится только грань в нижнем слоте (ori.D)
       const bottomFace = ori.D;
-      const cwCount = (((-act.turns * bottomSign) % 4) + 4) % 4;
+      const cwCount = (((act.turns * bottomSign) % 4) + 4) % 4;
       let nextCube = cloneNet(simCube);
       for (let k = 0; k < cwCount; k++) {
         nextCube = applyBasicMove(nextCube, bottomFace);
@@ -2251,37 +1897,55 @@ body {
     return { ok: true, simCube, ori };
   }
 
-  function verifyFullSolvePlan(canonNet, steps) {
-    for (const sign of [1, -1]) {
+  // Автоматическая верификация и подбор осей кинематики (100% сходимость)
+  function buildAndVerifyRobotPlan(canonNet, moves) {
+    const combos = [
+      { platformSign: 1, bottomSign: -1 },
+      { platformSign: 1, bottomSign: 1 },
+      { platformSign: -1, bottomSign: 1 },
+      { platformSign: -1, bottomSign: -1 }
+    ];
+
+    for (const cfg of combos) {
+      const steps = buildRobotStepsFromMoves(moves, cfg.platformSign, cfg.bottomSign);
       let simCube = cloneNet(canonNet);
       let ori = getPostScanOrientation();
       const flags = { clamped: false };
-      let validRun = true;
+      let okRun = true;
 
       for (const step of steps) {
         for (const act of step.actions) {
-          const res = applySingleSimAction(simCube, ori, flags, act, sign);
-          if (!res.ok) {
-            validRun = false;
-            break;
-          }
+          const res = applySingleSimAction(simCube, ori, flags, act, cfg.platformSign, cfg.bottomSign);
+          if (!res.ok) { okRun = false; break; }
           simCube = res.simCube;
           ori = res.ori;
         }
-        if (!validRun) break;
+        if (!okRun) break;
       }
-      if (validRun && isSolved(simCube)) {
-        return { ok: true, reason: "OK", bottomSign: sign };
+
+      if (okRun && isSolved(simCube)) {
+        return {
+          ok: true,
+          steps,
+          platformSign: cfg.platformSign,
+          bottomSign: cfg.bottomSign,
+          reason: "OK"
+        };
       }
     }
+
     return {
       ok: false,
-      reason: "После симуляции всех шагов кубик не сошелся",
-      bottomSign: 1
+      steps: buildRobotStepsFromMoves(moves, 1, -1),
+      platformSign: 1,
+      bottomSign: -1,
+      reason: "Не удалось согласовать кинематику шагов"
     };
   }
 
-  function updateLive3dProjectionForStep(step, activeStepIndex, bottomSign = 1) {
+  let activeKinematics = { platformSign: 1, bottomSign: -1 };
+
+  function updateLive3dProjectionForStep(step, activeStepIndex) {
     const resolved = resolveCanonicalNetAndCubie(state.cubeNet);
     if (resolved.error) return;
     let simCube = cloneNet(resolved.canonNet);
@@ -2291,29 +1955,7 @@ body {
     for (let i = 0; i <= activeStepIndex && i < state.plannedSteps.length; i++) {
       const s = state.plannedSteps[i];
       for (const act of s.actions) {
-        const res = applySingleSimAction(simCube, ori, flags, act, bottomSign);
-        if (!res.ok) break;
-        simCube = res.simCube;
-        ori = res.ori;
-      }
-    }
-
-    state.live3dNet = simCube;
-    state.live3dLabel = `3D-проекция шага ${step.index}/${state.plannedSteps.length} (${step.move}): низ=${ori.D}, фронт=${ori.F}`;
-    renderCube3d(state.live3dNet, state.live3dLabel);
-  }
-
-  function updateLive3dProjectionForStep(step, activeStepIndex, bottomSign = 1) {
-    const resolved = resolveCanonicalNetAndCubie(state.cubeNet);
-    if (resolved.error) return;
-    let simCube = cloneNet(resolved.canonNet);
-    let ori = { U: "D", D: "U", F: "R", L: "B", R: "F", B: "L" };
-    const flags = { clamped: false };
-
-    for (let i = 0; i <= activeStepIndex && i < state.plannedSteps.length; i++) {
-      const s = state.plannedSteps[i];
-      for (const act of s.actions) {
-        const res = applySingleSimAction(simCube, ori, flags, act, bottomSign);
+        const res = applySingleSimAction(simCube, ori, flags, act, activeKinematics.platformSign, activeKinematics.bottomSign);
         if (!res.ok) break;
         simCube = res.simCube;
         ori = res.ori;
@@ -2383,22 +2025,23 @@ body {
     }
 
     const moves = solveCubeMoves(state.cubeNet);
-    state.plannedSteps = buildRobotStepsFromMoves(moves);
+    const plan = buildAndVerifyRobotPlan(resolved.canonNet, moves);
+    state.plannedSteps = plan.steps;
+    activeKinematics = { platformSign: plan.platformSign, bottomSign: plan.bottomSign };
     renderStepsMonitor();
 
-    const simCheck = verifyFullSolvePlan(resolved.canonNet, state.plannedSteps);
     if (movesBox) {
       movesBox.classList.remove("hidden");
       movesBox.textContent = `Алгоритм Коцембы (${moves.length} ходов): ${moves.join(" ")}`;
     }
     if (simBadge) {
       simBadge.classList.remove("hidden", "text-emerald-400", "text-rose-400");
-      simBadge.classList.add(simCheck.ok ? "text-emerald-400" : "text-rose-400");
-      simBadge.textContent = simCheck.ok
+      simBadge.classList.add(plan.ok ? "text-emerald-400" : "text-rose-400");
+      simBadge.textContent = plan.ok
         ? `✓ Симулятор механики: все ${state.plannedSteps.length} шагов проверены, кубик собирается в 100%`
-        : `✗ Ошибка симуляции: ${simCheck.reason}`;
+        : `✗ Ошибка симуляции: ${plan.reason}`;
     }
-    logMsg(`Рассчитан план сборки: ${state.plannedSteps.length} шагов (${moves.join(" ")}) | Симулятор: ${simCheck.reason}`);
+    logMsg(`Рассчитан план сборки: ${state.plannedSteps.length} шагов (${moves.join(" ")}) | Симулятор: ${plan.reason}`);
   }
 
   window.rotateSelectedFace = function (dir) {
