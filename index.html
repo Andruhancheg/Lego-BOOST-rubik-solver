@@ -1525,8 +1525,8 @@ body {
       c.F = rotFaceCW(net.F);
       [c.U[6], c.U[7], c.U[8]] = [net.L[8], net.L[5], net.L[2]];
       [c.R[0], c.R[3], c.R[6]] = [net.U[6], net.U[7], net.U[8]];
-      [c.D[2], c.D[1], c.D[0]] = [net.R[0], net.R[3], net.R[6]];
-      [c.L[8], c.L[5], c.L[2]] = [net.D[0], net.D[1], net.D[2]];
+      [c.D[0], c.D[1], c.D[2]] = [net.R[6], net.R[3], net.R[0]];
+      [c.L[2], c.L[5], c.L[8]] = [net.D[0], net.D[1], net.D[2]];
     } else if (move === "B") {
       c.B = rotFaceCW(net.B);
       [c.U[0], c.U[1], c.U[2]] = [net.R[2], net.R[5], net.R[8]];
