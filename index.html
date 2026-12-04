@@ -1,10 +1,10 @@
-<!-- LEGO Boost Rubik's Cube Solver v0.52 (Custom Start Net) -->
+<!-- LEGO Boost Rubik's Cube Solver v0.53 (3D Robot Orientation Projection) -->
 <!DOCTYPE html>
 <html lang="ru">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-<title>LEGO Boost Rubik's Cube Solver v0.52</title>
+<title>LEGO Boost Rubik's Cube Solver v0.53</title>
 <script src="https://cdn.tailwindcss.com"></script>
 <style>
 body {
@@ -163,8 +163,8 @@ body {
 <!-- ВЕРХНЯЯ ПАНЕЛЬ -->
 <header class="sticky top-0 z-30 bg-slate-950/95 backdrop-blur border-b border-slate-800 px-3 pt-1.5 pb-2.5">
   <div class="flex items-center justify-between text-[11px] font-mono text-slate-400 mb-1.5 px-1">
-    <span id="appVersion" class="text-sky-400 font-bold">v0.51</span>
-    <span id="jsStatus" class="text-emerald-400">SYSTEM: READY (START_NET_V1 LOADED)</span>
+    <span id="appVersion" class="text-sky-400 font-bold">v0.53</span>
+    <span id="jsStatus" class="text-emerald-400">SYSTEM: READY (3D ORIENTATION SYNC v0.53)</span>
   </div>
 
   <div class="flex items-center justify-between gap-2">
@@ -852,7 +852,7 @@ body {
   };
 
   try {
-    const saved = localStorage.getItem("lego_rubik_cfg_v051");
+    const saved = localStorage.getItem("lego_rubik_cfg_v053");
     if (saved) Object.assign(state.config, JSON.parse(saved));
   } catch (e) {}
 
@@ -860,7 +860,7 @@ body {
 
   function saveConfig() {
     try {
-      localStorage.setItem("lego_rubik_cfg_v051", JSON.stringify(state.config));
+      localStorage.setItem("lego_rubik_cfg_v053", JSON.stringify(state.config));
     } catch (e) {}
   }
 
@@ -980,92 +980,25 @@ body {
     stage.addEventListener("pointercancel", onUp);
   }
 
-  // --- ПРОЕКЦИЯ КУБИКА С УЧЕТОМ РЕАЛЬНОЙ ОРИЕНТАЦИИ В РОБОТЕ ---
+  function renderCube3d(displayNet, rotInfoText) {
+    const summary = $("cube3dRotSummary");
+    if (summary && rotInfoText) summary.textContent = rotInfoText;
 
-  // Применяет физическое опрокидывание толкателем (F -> U -> B -> D -> F) к наклейкам для 3D-вида
-  function sim3dFlipNet(net) {
-    return {
-      U: net.F.slice(),
-      B: rot180Arr(net.U),
-      D: rot180Arr(net.B),
-      F: net.D.slice(),
-      R: rot90CWArr(net.R),
-      L: rot90CCWArr(net.L)
-    };
-  }
-
-  // Применяет физический поворот платформы на +90° (L -> F -> R -> B -> L) к наклейкам для 3D-вида
-  function sim3dTurnPlatformNet(net, quarterTurns, platformSign = 1) {
-    const t = (((quarterTurns * platformSign) % 4) + 4) % 4;
-    let cur = cloneNet(net);
-    for (let i = 0; i < t; i++) {
-      cur = {
-        U: rot90CCWArr(cur.U),
-        D: rot90CWArr(cur.D),
-        F: cur.L.slice(),
-        R: cur.F.slice(),
-        B: cur.R.slice(),
-        L: cur.B.slice()
-      };
+    for (const f of ["U", "D", "F", "B", "R", "L"]) {
+      const faceEl = $("c3dFace_" + f);
+      if (!faceEl) continue;
+      const arr = displayNet[f] || Array(9).fill("X");
+      faceEl.innerHTML = "";
+      arr.forEach((c, idx) => {
+        const cell = document.createElement("div");
+        cell.className = "cube3d-sticker";
+        cell.style.backgroundColor = (COLORS[c] || COLORS.X).hex;
+        if (idx === 4) cell.textContent = f;
+        faceEl.appendChild(cell);
+      });
     }
-    return cur;
   }
 
-  // Возвращает 3D-раскладку кубика в положении ПОСЛЕ окончания сканирования (грань D вверху)
-  function getPostScan3dDisplayNet(canonNet, platformSign = 1) {
-    // Повторяем реальные движения сканирования: U -> F -> R -> B -> L -> D
-    let view = cloneNet(canonNet);
-    view = sim3dFlipNet(view); // на F
-    view = sim3dFlipNet(sim3dTurnPlatformNet(view, 1, platformSign)); // на R
-    view = sim3dFlipNet(view); // на B
-    view = sim3dFlipNet(view); // на L
-    view = sim3dFlipNet(sim3dTurnPlatformNet(view, -1, platformSign)); // на D (теперь D вверху!)
-    return view;
-  }
-
-  // Обновление 3D-проекции на каждом шаге сборки с учетом реальных переворотов робота
-  function updateLive3dProjectionForStep(step, activeStepIndex) {
-    const resolved = resolveCanonicalNetAndCubie(state.cubeNet);
-    if (resolved.error) return;
-
-    const pSign = activeKinematics.platformSign || 1;
-    const bSign = activeKinematics.bottomSign || -1;
-
-    let simCube = cloneNet(resolved.canonNet);
-    let ori = getPostScanOrientation();
-    let display3d = getPostScan3dDisplayNet(simCube, pSign);
-    const flags = { clamped: false };
-
-    for (let i = 0; i <= activeStepIndex && i < state.plannedSteps.length; i++) {
-      const s = state.plannedSteps[i];
-      for (const act of s.actions) {
-        const res = applySingleSimAction(simCube, ori, flags, act, pSign, bSign);
-        if (!res.ok) break;
-        simCube = res.simCube;
-        ori = res.ori;
-
-        // Синхронно обновляем визуальную 3D-ориентацию кубика в слотах робота
-        if (act.type === "flipA") {
-          display3d = sim3dFlipNet(display3d);
-        } else if (act.type === "rotateC") {
-          if (!flags.clamped) {
-            display3d = sim3dTurnPlatformNet(display3d, act.turns, pSign);
-          } else {
-            // При зажатой клешне крутится только нижний слой (слот D в роботе)
-            const cw = (((act.turns * bSign) % 4) + 4) % 4;
-            for (let k = 0; k < cw; k++) {
-              display3d = applyBasicMove(display3d, "D");
-            }
-          }
-        }
-      }
-    }
-
-    state.live3dNet = display3d;
-    state.live3dLabel = `Шаг ${step.index}/${state.plannedSteps.length} (${step.move}): вверху=${ori.U}, фронт=${ori.F}, право=${ori.R}`;
-    renderCube3d(state.live3dNet, state.live3dLabel);
-  }
-  
   // --- КОНВЕРТАЦИЯ RGB -> HSV И УСТОЙЧИВАЯ КЛАССИФИКАЦИЯ ---
   function rgbToHsv(r, g, b) {
     const rn = r / 255;
@@ -1723,7 +1656,6 @@ body {
       return { canonNet: net3d, cubie: primaryRes, autoHealed: false };
     }
 
-    // 1. Проверяем, не повернута ли одна из граней при сканировании
     const rotFaces = ["D", "B", "R", "L", "F", "U"];
     for (const f of rotFaces) {
       for (let r = 1; r <= 3; r++) {
@@ -1871,7 +1803,7 @@ body {
   }
 
   // ============================================================================
-  // КИНЕМАТИКА РОБОТА И СИМУЛЯТОР ШАГОВ
+  // КИНЕМАТИКА РОБОТА И СИМУЛЯТОР ШАГОВ + 3D ПРОЕКЦИЯ ОРИЕНТАЦИИ
   // ============================================================================
 
   // Положение граней кубика в слотах робота после завершения сканирования D:
@@ -1897,6 +1829,47 @@ body {
     return cur;
   }
 
+  // Применяет физическое опрокидывание толкателем (F -> U -> B -> D -> F) к наклейкам для 3D-вида
+  function sim3dFlipNet(net) {
+    return {
+      U: net.F.slice(),
+      B: rot180Arr(net.U),
+      D: rot180Arr(net.B),
+      F: net.D.slice(),
+      R: rot90CWArr(net.R),
+      L: rot90CCWArr(net.L)
+    };
+  }
+
+  // Применяет физический поворот платформы на quarterTurns * 90° к наклейкам для 3D-вида
+  function sim3dTurnPlatformNet(net, quarterTurns, platformSign = 1) {
+    const t = (((quarterTurns * platformSign) % 4) + 4) % 4;
+    let cur = cloneNet(net);
+    for (let i = 0; i < t; i++) {
+      cur = {
+        U: rot90CCWArr(cur.U),
+        D: rot90CWArr(cur.D),
+        F: cur.L.slice(),
+        R: cur.F.slice(),
+        B: cur.R.slice(),
+        L: cur.B.slice()
+      };
+    }
+    return cur;
+  }
+
+  // Возвращает 3D-раскладку кубика в положении ПОСЛЕ окончания сканирования (грань D вверху)
+  function getPostScan3dDisplayNet(canonNet, platformSign = 1) {
+    // Повторяем реальные движения сканирования: U -> F -> R -> B -> L -> D
+    let view = cloneNet(canonNet);
+    view = sim3dFlipNet(view); // на F
+    view = sim3dFlipNet(sim3dTurnPlatformNet(view, 1, platformSign)); // на R
+    view = sim3dFlipNet(view); // на B
+    view = sim3dFlipNet(view); // на L
+    view = sim3dFlipNet(sim3dTurnPlatformNet(view, -1, platformSign)); // на D (теперь D вверху!)
+    return view;
+  }
+
   // Генератор последовательности действий робота под заданную кинематику
   function buildRobotStepsFromMoves(moves, platformSign = 1, bottomSign = 1) {
     let ori = getPostScanOrientation();
@@ -1918,7 +1891,7 @@ body {
 
       // 1. Выводим целевую грань в слот B (тыл), откуда толкатель опрокинет её на платформу D
       if (slot === "R") {
-        const turnDir = platformSign; // +1 если R->B, -1 если R->F->L->B
+        const turnDir = platformSign;
         actions.push({ type: "rotateC", turns: turnDir });
         descParts.push(turnDir > 0 ? "поворот вправо +90°" : "поворот влево -90°");
         ori = simTurnPlatform(ori, turnDir, platformSign);
@@ -2041,7 +2014,48 @@ body {
   }
 
   let activeKinematics = { platformSign: 1, bottomSign: -1 };
-  
+
+  // Обновление 3D-проекции на каждом шаге сборки с учетом реальных переворотов робота
+  function updateLive3dProjectionForStep(step, activeStepIndex) {
+    const resolved = resolveCanonicalNetAndCubie(state.cubeNet);
+    if (resolved.error) return;
+
+    const pSign = activeKinematics.platformSign || 1;
+    const bSign = activeKinematics.bottomSign || -1;
+
+    let simCube = cloneNet(resolved.canonNet);
+    let ori = getPostScanOrientation();
+    let display3d = getPostScan3dDisplayNet(simCube, pSign);
+    const flags = { clamped: false };
+
+    for (let i = 0; i <= activeStepIndex && i < state.plannedSteps.length; i++) {
+      const s = state.plannedSteps[i];
+      for (const act of s.actions) {
+        const res = applySingleSimAction(simCube, ori, flags, act, pSign, bSign);
+        if (!res.ok) break;
+        simCube = res.simCube;
+        ori = res.ori;
+
+        if (act.type === "flipA") {
+          display3d = sim3dFlipNet(display3d);
+        } else if (act.type === "rotateC") {
+          if (!flags.clamped) {
+            display3d = sim3dTurnPlatformNet(display3d, act.turns, pSign);
+          } else {
+            const cw = (((act.turns * bSign) % 4) + 4) % 4;
+            for (let k = 0; k < cw; k++) {
+              display3d = applyBasicMove(display3d, "D");
+            }
+          }
+        }
+      }
+    }
+
+    state.live3dNet = display3d;
+    state.live3dLabel = `Шаг ${step.index}/${state.plannedSteps.length} (${step.move}): вверху=${ori.U}, фронт=${ori.F}, право=${ori.R}`;
+    renderCube3d(state.live3dNet, state.live3dLabel);
+  }
+
   function renderStepsMonitor() {
     const monitor = $("stepsMonitor");
     const countBadge = $("stepsCountBadge");
@@ -2294,7 +2308,22 @@ body {
     const simBadge = $("simVerifyBadge");
     if (simBadge) simBadge.classList.add("hidden");
   };
-  
+
+  function renderAllCubeViews() {
+    document.querySelectorAll(".face-box").forEach((box) => {
+      const f = box.dataset.face;
+      const faceColors = state.cubeNet[f] || Array(9).fill("X");
+      box.classList.toggle("active-face", f === state.activeFace);
+      box.classList.toggle("scanned-face", !!state.scannedFaces[f] && f !== state.activeFace);
+      box.innerHTML = "";
+      faceColors.forEach((c) => {
+        const s = document.createElement("div");
+        s.className = "sticker";
+        s.style.backgroundColor = (COLORS[c] || COLORS.X).hex;
+        box.appendChild(s);
+      });
+    });
+
     const badge = $("activeFaceBadge");
     if (badge) badge.textContent = state.activeFace;
     const title = $("selectedFaceTitle");
@@ -2366,6 +2395,7 @@ body {
         renderCube3d(postScanView, info);
       }
     }
+  }
 
   async function executeRobotAction(act) {
     if (state.emergencyStop) return;
