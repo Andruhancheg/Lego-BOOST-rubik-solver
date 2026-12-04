@@ -1,10 +1,10 @@
-<!-- LEGO Boost Rubik's Cube Solver v0.53 (3D Robot Orientation Projection) -->
+<!-- LEGO Boost Rubik's Cube Solver v0.54 (Explicit Kinematics Calibration) -->
 <!DOCTYPE html>
 <html lang="ru">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-<title>LEGO Boost Rubik's Cube Solver v0.53</title>
+<title>LEGO Boost Rubik's Cube Solver v0.54</title>
 <script src="https://cdn.tailwindcss.com"></script>
 <style>
 body {
@@ -14,7 +14,6 @@ body {
   touch-action: manipulation;
 }
 
-/* Восьмиугольная кнопка STOP */
 .stop-octagon {
   clip-path: polygon(29% 0%, 71% 0%, 100% 29%, 100% 71%, 71% 100%, 29% 100%, 0% 71%, 0% 29%);
   transition: transform 0.1s ease, filter 0.15s ease;
@@ -24,7 +23,6 @@ body {
   filter: brightness(1.25);
 }
 
-/* Анимация мигания синего для BT */
 @keyframes bt-blink {
   0%, 100% {
     background-color: #2563eb;
@@ -39,7 +37,6 @@ body {
   animation: bt-blink 0.85s infinite ease-in-out;
 }
 
-/* Сетка прицела 3x3 поверх видео */
 .scan-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -65,7 +62,6 @@ body {
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
 }
 
-/* Развертка 6 граней (крест 4x3) */
 .cube-net {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -99,7 +95,6 @@ body {
   border: 1px solid rgba(0, 0, 0, 0.4);
 }
 
-/* 3D-визуализация кубика */
 .cube3d-stage {
   width: 100%;
   height: 230px;
@@ -160,22 +155,19 @@ body {
 </head>
 <body class="min-h-screen flex flex-col pb-8">
 
-<!-- ВЕРХНЯЯ ПАНЕЛЬ -->
 <header class="sticky top-0 z-30 bg-slate-950/95 backdrop-blur border-b border-slate-800 px-3 pt-1.5 pb-2.5">
   <div class="flex items-center justify-between text-[11px] font-mono text-slate-400 mb-1.5 px-1">
-    <span id="appVersion" class="text-sky-400 font-bold">v0.53</span>
-    <span id="jsStatus" class="text-emerald-400">SYSTEM: READY (3D ORIENTATION SYNC v0.53)</span>
+    <span id="appVersion" class="text-sky-400 font-bold">v0.54</span>
+    <span id="jsStatus" class="text-emerald-400">SYSTEM: READY (KINEMATICS TUNING v0.54)</span>
   </div>
 
   <div class="flex items-center justify-between gap-2">
-    <!-- Слева: Восьмиугольник STOP -->
     <button id="btnStop" type="button" onclick="window.emergencyStopAll()" aria-label="Экстренная остановка"
       class="stop-octagon w-16 h-16 bg-red-600 hover:bg-red-500 flex flex-col items-center justify-center shadow-lg shadow-red-950/70 shrink-0 cursor-pointer">
       <span class="no-ptr text-white font-black text-sm tracking-wider">STOP</span>
       <span class="no-ptr text-[9px] text-red-100 uppercase">Авария</span>
     </button>
 
-    <!-- Центр: Индикатор статуса -->
     <div class="flex-1 text-center px-1 min-w-0">
       <div class="text-xs font-bold uppercase tracking-wider text-slate-300 truncate">LEGO Boost Solver</div>
       <div id="hubStatusText" class="text-xs text-amber-400 font-medium truncate mt-0.5">Нет соединения с хабом</div>
@@ -187,7 +179,6 @@ body {
       </div>
     </div>
 
-    <!-- Справа: Шестеренка Settings + Квадратная кнопка BT -->
     <div class="flex items-center gap-2 shrink-0">
       <button id="btnOpenSettings" type="button" onclick="window.openSettingsModal()" aria-label="Settings"
         class="w-14 h-14 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-95 border border-slate-600 flex flex-col items-center justify-center shadow-md cursor-pointer">
@@ -209,10 +200,9 @@ body {
   </div>
 </header>
 
-<!-- ОСНОВНОЙ КОНТЕНТ -->
 <main class="flex-1 max-w-lg w-full mx-auto px-3 pt-3 space-y-4">
 
-  <!-- БЛОК 1: КАМЕРА И СКАНЕР ГРАНИ (ВИД СВЕРХУ) -->
+  <!-- БЛОК 1: КАМЕРА И СКАНЕР ГРАНИ -->
   <section class="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 shadow-lg space-y-3">
     <div class="flex items-center justify-between">
       <div>
@@ -231,12 +221,10 @@ body {
       </div>
     </div>
 
-    <!-- Окно видеопотока -->
     <div class="relative w-full aspect-square max-w-[300px] mx-auto bg-black rounded-xl overflow-hidden border-2 border-slate-700">
       <video id="cameraVideo" autoplay playsinline muted class="w-full h-full object-cover"></video>
       <canvas id="captureCanvas" class="hidden"></canvas>
 
-      <!-- Сетка прицела 3x3 поверх видео -->
       <div id="scanOverlayGrid" class="scan-grid absolute inset-0 pointer-events-none">
         <div class="scan-cell"><span class="scan-dot" id="liveDot0"></span></div>
         <div class="scan-cell"><span class="scan-dot" id="liveDot1"></span></div>
@@ -249,7 +237,6 @@ body {
         <div class="scan-cell"><span class="scan-dot" id="liveDot8"></span></div>
       </div>
 
-      <!-- Заглушка, когда камера выключена -->
       <div id="cameraPlaceholder" class="absolute inset-0 bg-slate-950/90 flex flex-col items-center justify-center p-4 text-center">
         <p class="text-xs text-slate-400 mb-2">Камера включается автоматически при BT-соединении с хабом</p>
         <button id="btnManualCam" type="button" onclick="window.startCamera()"
@@ -259,7 +246,6 @@ body {
       </div>
     </div>
 
-    <!-- Кнопки захвата текущей грани -->
     <div class="grid grid-cols-2 gap-2">
       <button id="btnScanFace" type="button" onclick="window.captureCurrentFace()"
         class="py-2.5 px-3 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs shadow cursor-pointer">
@@ -293,12 +279,10 @@ body {
       </div>
     </div>
 
-    <!-- Статус пошагового сканирования всех 6 сторон -->
     <div id="scanSequenceStatus" class="bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-emerald-400 font-medium">
       Развертка в виде «оригами» (складывается в 3D-куб). В редакторе ниже грань показана так, как её видит камера.
     </div>
 
-    <!-- Схема развертки 4x3 (вид «оригами») -->
     <div class="cube-net" id="cubeNetContainer">
       <div></div>
       <div class="face-box active-face" data-face="U" title="Верх (U)"></div>
@@ -316,7 +300,6 @@ body {
       <div></div>
     </div>
 
-    <!-- Палитра для ручной правки выбранной грани (вид как видит камера) + счетчик цветов -->
     <div class="bg-slate-950 rounded-xl p-2.5 border border-slate-800 space-y-2">
       <div class="flex items-center justify-between text-xs gap-1">
         <span class="text-slate-400 truncate">Коррекция (вид камеры): <strong id="selectedFaceTitle" class="text-sky-400">U (Верх / Камера)</strong></span>
@@ -337,7 +320,6 @@ body {
       <div id="colorCounters" class="flex justify-between text-[11px] font-mono pt-1 border-t border-slate-800"></div>
     </div>
 
-    <!-- ИНТЕРАКТИВНАЯ 3D-ВИЗУАЛИЗАЦИЯ ПРЕДСТАВЛЕНИЯ КУБИКА В ПРОГРАММЕ -->
     <div class="bg-slate-950 rounded-xl p-3 border border-slate-800 space-y-2">
       <div class="flex items-center justify-between gap-2">
         <div>
@@ -398,12 +380,17 @@ body {
 
   <!-- БЛОК 4: КНОПКИ УПРАВЛЕНИЯ СБОРКОЙ И МОНИТОР ШАГОВ КУБИКА -->
   <section id="solveMonitorSection" class="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 shadow-lg space-y-3">
-    <div class="flex items-center justify-between">
+    <div class="flex items-center justify-between gap-2 flex-wrap">
       <h2 class="text-sm font-bold uppercase tracking-wider text-slate-200">4. Сборка и монитор шагов</h2>
-      <span id="stepsCountBadge" class="text-[11px] font-mono text-slate-400">0 шагов</span>
+      <div class="flex items-center gap-2">
+        <button id="btnInvertLayerDir" type="button" onclick="window.toggleLayerTurnDirection()"
+          class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] font-mono text-amber-300 border border-slate-700 cursor-pointer">
+          Ось слоя: СТАНДАРТ
+        </button>
+        <span id="stepsCountBadge" class="text-[11px] font-mono text-slate-400">0 шагов</span>
+      </div>
     </div>
 
-    <!-- Ряд кнопок управления сборкой над монитором ходов -->
     <div class="grid grid-cols-3 gap-1.5">
       <button id="btnAutoSolve" type="button" onclick="window.runAutoSolvePipeline()"
         class="py-3 px-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 active:scale-95 text-white font-extrabold text-[11px] sm:text-xs tracking-wide shadow-lg shadow-emerald-950/60 flex items-center justify-center gap-1 cursor-pointer">
@@ -424,7 +411,6 @@ body {
       </button>
     </div>
 
-    <!-- Статус конвейера автосборки -->
     <div class="bg-slate-950 rounded-xl p-2.5 border border-slate-800/80">
       <div class="flex justify-between text-xs mb-1">
         <span id="autoStageText" class="text-slate-300 font-medium">Ожидание запуска</span>
@@ -437,7 +423,6 @@ body {
       <div id="simVerifyBadge" class="mt-1 text-[11px] font-mono text-emerald-400 hidden"></div>
     </div>
 
-    <!-- Монитор шагов сборки -->
     <div id="stepsMonitor" class="bg-slate-950 border border-slate-800 rounded-xl p-3 max-h-64 overflow-y-auto space-y-1.5 font-mono text-xs">
       <div class="text-slate-500 text-[11px]">Отсканируйте все 6 граней кубика — здесь появится пошаговый план сборки.</div>
     </div>
@@ -445,7 +430,7 @@ body {
 
 </main>
 
-<!-- МОДАЛЬНОЕ ОКНО НАСТРОЕК ПОРТОВ И КАЛИБРОВКИ (SETTINGS) -->
+<!-- МОДАЛЬНОЕ ОКНО НАСТРОЕК -->
 <div id="settingsModal" class="fixed inset-0 z-50 bg-slate-950/95 backdrop-blur hidden flex-col">
   <div class="flex items-center justify-between px-4 py-3 border-b border-slate-800 bg-slate-900">
     <h2 class="text-base font-bold text-white">Settings — Настройки портов</h2>
@@ -457,7 +442,6 @@ body {
 
   <div class="flex-1 overflow-y-auto p-3.5 space-y-4 max-w-lg w-full mx-auto">
 
-    <!-- ПОРТ A: ТОЛКАТЕЛЬ -->
     <div class="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 space-y-3">
       <div class="flex items-center justify-between">
         <div>
@@ -506,7 +490,6 @@ body {
       </div>
     </div>
 
-    <!-- ПОРТ B: КЛЕШНЯ-ФИКСАТОР -->
     <div class="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 space-y-3">
       <div class="flex items-center justify-between">
         <div>
@@ -554,7 +537,6 @@ body {
       </div>
     </div>
 
-    <!-- ПОРТ C: ВНЕШНИЙ МОТОР ПЛОЩАДКИ -->
     <div class="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 space-y-3">
       <div class="flex items-center justify-between">
         <div>
@@ -623,7 +605,6 @@ body {
       </div>
     </div>
 
-    <!-- ЛОГ LWP 3.0 ПАКЕТОВ -->
     <div class="bg-slate-950 border border-slate-800 rounded-2xl p-3">
       <div class="flex justify-between items-center mb-1.5">
         <span class="text-xs font-bold text-slate-400">Журнал BLE (LWP 3.0)</span>
@@ -660,16 +641,8 @@ body {
     D: "D (Низ / Платформа)"
   };
 
-  const FACE_SCAN_ROT_CW = {
-    U: 0,
-    F: 0,
-    R: 0,
-    B: 0,
-    L: 0,
-    D: 0
-  };
+  const FACE_SCAN_ROT_CW = { U: 0, F: 0, R: 0, B: 0, L: 0, D: 0 };
 
-  // Стартовая раскладка START_NET_V1
   const INITIAL_PRESET_NET = {
     U: ["B", "Y", "B", "W", "W", "R", "B", "W", "G"],
     L: ["O", "B", "W", "G", "G", "R", "O", "Y", "G"],
@@ -679,15 +652,7 @@ body {
     D: ["R", "R", "G", "B", "Y", "G", "B", "O", "O"]
   };
 
-  // Перевод между оригами-разверткой (4x3) и видом камеры в редакторе грани
-  const NET_TO_CAMERA_CW = {
-    U: 0,
-    F: 0,
-    R: 1,
-    B: 1,
-    L: 1,
-    D: 1
-  };
+  const NET_TO_CAMERA_CW = { U: 0, F: 0, R: 1, B: 1, L: 1, D: 1 };
 
   function toCameraViewFace(origamiFaceArr, faceKey) {
     const cw = NET_TO_CAMERA_CW[faceKey] || 0;
@@ -733,14 +698,7 @@ body {
   }
 
   function createFreshRawNet() {
-    return {
-      U: null,
-      L: null,
-      F: null,
-      R: null,
-      B: null,
-      D: null
-    };
+    return { U: null, L: null, F: null, R: null, B: null, D: null };
   }
 
   function createInitialCellMap() {
@@ -842,6 +800,7 @@ body {
     cubeNet: createPresetNet(),
     live3dNet: null,
     live3dLabel: null,
+    invertBottomLayer: false,
     view3d: { rotX: -26, rotY: -34, dragging: false, lastX: 0, lastY: 0 },
     config: {
       invA: true, degA: 85, spdA: 85,
@@ -852,7 +811,7 @@ body {
   };
 
   try {
-    const saved = localStorage.getItem("lego_rubik_cfg_v053");
+    const saved = localStorage.getItem("lego_rubik_cfg_v054");
     if (saved) Object.assign(state.config, JSON.parse(saved));
   } catch (e) {}
 
@@ -860,7 +819,7 @@ body {
 
   function saveConfig() {
     try {
-      localStorage.setItem("lego_rubik_cfg_v053", JSON.stringify(state.config));
+      localStorage.setItem("lego_rubik_cfg_v054", JSON.stringify(state.config));
     } catch (e) {}
   }
 
@@ -897,7 +856,18 @@ body {
     if (lbl) lbl.textContent = locked ? "Переворот..." : "Плэй / Шаг";
   }
 
-  // Копирование текущей раскладки в буфер обмена в удобном для чата формате
+  window.toggleLayerTurnDirection = function () {
+    state.invertBottomLayer = !state.invertBottomLayer;
+    const btn = $("btnInvertLayerDir");
+    if (btn) {
+      btn.textContent = state.invertBottomLayer ? "Ось слоя: ИНВЕРСИЯ" : "Ось слоя: СТАНДАРТ";
+    }
+    state.live3dNet = null;
+    state.live3dLabel = null;
+    updatePlannedStepsFromCube();
+    renderAllCubeViews();
+  };
+
   window.copyLayoutToClipboard = async function () {
     const net = state.cubeNet || createFreshNet();
     const payload = [
@@ -908,14 +878,7 @@ body {
       "R: " + net.R.join(""),
       "B: " + net.B.join(""),
       "D: " + net.D.join(""),
-      JSON.stringify({
-        U: net.U,
-        L: net.L,
-        F: net.F,
-        R: net.R,
-        B: net.B,
-        D: net.D
-      })
+      JSON.stringify({ U: net.U, L: net.L, F: net.F, R: net.R, B: net.B, D: net.D })
     ].join("\n");
 
     try {
@@ -936,7 +899,6 @@ body {
       logMsg("Раскладка скопирована в буфер обмена");
     } catch (err) {
       setScanStatusText("Не удалось скопировать автоматически: " + (err && err.message ? err.message : err), "warn");
-      logMsg("Ошибка копирования в буфер: " + (err && err.message ? err.message : err));
     }
   };
 
@@ -999,18 +961,11 @@ body {
     }
   }
 
-  // --- КОНВЕРТАЦИЯ RGB -> HSV И УСТОЙЧИВАЯ КЛАССИФИКАЦИЯ ---
   function rgbToHsv(r, g, b) {
-    const rn = r / 255;
-    const gn = g / 255;
-    const bn = b / 255;
-    const max = Math.max(rn, gn, bn);
-    const min = Math.min(rn, gn, bn);
-    const d = max - min;
+    const rn = r / 255, gn = g / 255, bn = b / 255;
+    const max = Math.max(rn, gn, bn), min = Math.min(rn, gn, bn), d = max - min;
     let h = 0;
-    const s = max === 0 ? 0 : d / max;
-    const v = max;
-
+    const s = max === 0 ? 0 : d / max, v = max;
     if (d !== 0) {
       if (max === rn) h = ((gn - bn) / d + (gn < bn ? 6 : 0)) * 60;
       else if (max === gn) h = ((bn - rn) / d + 2) * 60;
@@ -1392,7 +1347,6 @@ body {
     await rotateMotorDegrees(PORTS.C, -deg45, state.config.spdC, state.config.invC);
   }
 
-  // --- КАМЕРА И РАСПОЗНАВАНИЕ ЦВЕТОВ ---
   window.startCamera = async function () {
     if (state.mediaStream) return;
     try {
@@ -1471,9 +1425,7 @@ body {
         for (let i = 0; i < data.length; i += 4) {
           r += data[i]; g += data[i + 1]; b += data[i + 2]; n++;
         }
-        const avgR = r / n;
-        const avgG = g / n;
-        const avgB = b / n;
+        const avgR = r / n, avgG = g / n, avgB = b / n;
         const code = classifyRgbHsv(avgR, avgG, avgB);
         detected.push(code);
         rawList.push([avgR, avgG, avgB]);
@@ -1483,10 +1435,7 @@ body {
     }
     state.liveColors = detected.slice();
     state.liveRawRgb = rawList.map((c) => c.slice());
-    return {
-      colors: detected.slice(),
-      rawRgb: rawList.map((c) => c.slice())
-    };
+    return { colors: detected.slice(), rawRgb: rawList.map((c) => c.slice()) };
   }
 
   function startLivePreviewLoop() {
@@ -1497,7 +1446,7 @@ body {
   }
 
   // ============================================================================
-  // ЧИСТЫЙ МОДУЛЬ СБОРКИ И СИМУЛЯЦИИ МЕХАНИКИ (БЛОК 4)
+  // МОДЕЛЬ КУБИКА И ДВУХФАЗНЫЙ РЕШАТЕЛЬ КОЦЕМБЫ
   // ============================================================================
 
   function cloneNet(net) {
@@ -1510,7 +1459,6 @@ body {
     return [arr[6], arr[3], arr[0], arr[7], arr[4], arr[1], arr[8], arr[5], arr[2]];
   }
 
-  // Эталонная физика поворотов 6 граней кубика 3x3 (строго по часовой стрелке, глядя на грань)
   function applyBasicMove(net, move) {
     const c = cloneNet(net);
     if (move === "U") {
@@ -1557,7 +1505,6 @@ body {
     return ["U", "R", "F", "D", "L", "B"].every(f => net[f].every(c => c === net[f][4]));
   }
 
-  // --- ПРОВЕРКА КУБИКА (УГЛЫ, РЕБРА, ЧЕТНОСТЬ) ---
   const CORNER_FACELETS = [
     [["U", 8], ["R", 0], ["F", 2]],
     [["U", 6], ["F", 0], ["L", 2]],
@@ -1569,18 +1516,18 @@ body {
     [["D", 8], ["R", 8], ["B", 6]]
   ];
   const EDGE_FACELETS = [
-    [["U", 5], ["R", 1]], // UR
-    [["U", 7], ["F", 1]], // UF
-    [["U", 3], ["L", 1]], // UL
-    [["U", 1], ["B", 1]], // UB
-    [["D", 5], ["R", 7]], // DR
-    [["D", 1], ["F", 7]], // DF (верх D стыкуется с низом F)
-    [["D", 3], ["L", 7]], // DL
-    [["D", 7], ["B", 7]], // DB (низ D стыкуется с низом B)
-    [["F", 5], ["R", 3]], // FR
-    [["F", 3], ["L", 5]], // FL
-    [["B", 5], ["L", 3]], // BL
-    [["B", 3], ["R", 5]]  // BR
+    [["U", 5], ["R", 1]],
+    [["U", 7], ["F", 1]],
+    [["U", 3], ["L", 1]],
+    [["U", 1], ["B", 1]],
+    [["D", 5], ["R", 7]],
+    [["D", 1], ["F", 7]],
+    [["D", 3], ["L", 7]],
+    [["D", 7], ["B", 7]],
+    [["F", 5], ["R", 3]],
+    [["F", 3], ["L", 5]],
+    [["B", 5], ["L", 3]],
+    [["B", 3], ["R", 5]]
   ];
   const EDGE_NAMES = ["UR", "UF", "UL", "UB", "DR", "DF", "DL", "DB", "FR", "FL", "BL", "BR"];
 
@@ -1598,16 +1545,12 @@ body {
       const cols = triplet.map(([f, idx]) => colToFace[net[f][idx]]);
       const rawCols = triplet.map(([f, idx]) => net[f][idx]);
       const ori = cols.findIndex(c => c === "U" || c === "D");
-      if (ori === -1) {
-        return { error: `Угол ${triplet.map(([f]) => f).join("-")}: нет цвета верха/низа (${rawCols.join("-")})` };
-      }
+      if (ori === -1) return { error: `Угол ${triplet.map(([f]) => f).join("-")}: нет цвета верха/низа (${rawCols.join("-")})` };
       const c1 = cols[(ori + 1) % 3];
       const c2 = cols[(ori + 2) % 3];
       const uOrD = cols[ori];
       const found = cornerCols.findIndex(cc => cc[0] === uOrD && cc[1] === c1 && cc[2] === c2);
-      if (found === -1) {
-        return { error: `Невозможный угол (${rawCols.join("-")}) в позиции ${triplet.map(([f]) => f).join("-")}` };
-      }
+      if (found === -1) return { error: `Невозможный угол (${rawCols.join("-")}) в позиции ${triplet.map(([f]) => f).join("-")}` };
       cp[i] = found;
       co[i] = ori;
     }
@@ -1625,9 +1568,7 @@ body {
         if (edgeCols[j][0] === cols[0] && edgeCols[j][1] === cols[1]) { found = j; ori = 0; break; }
         if (edgeCols[j][0] === cols[1] && edgeCols[j][1] === cols[0]) { found = j; ori = 1; break; }
       }
-      if (found === -1) {
-        return { error: `Невозможное ребро (${rawCols.join("-")}) в слоте ${EDGE_NAMES[i]}` };
-      }
+      if (found === -1) return { error: `Невозможное ребро (${rawCols.join("-")}) в слоте ${EDGE_NAMES[i]}` };
       if (seenEdges.has(found)) {
         const prevSlot = EDGE_NAMES[seenEdges.get(found)];
         return { error: `Дублируется ребро (${rawCols.join("-")}): в слотах ${prevSlot} и ${EDGE_NAMES[i]}` };
@@ -1652,9 +1593,7 @@ body {
   function resolveCanonicalNetAndCubie(origamiNet) {
     const net3d = buildCorrect3dNet(origamiNet);
     const primaryRes = parseCanonicalNetToCubie(net3d);
-    if (!primaryRes.error) {
-      return { canonNet: net3d, cubie: primaryRes, autoHealed: false };
-    }
+    if (!primaryRes.error) return { canonNet: net3d, cubie: primaryRes, autoHealed: false };
 
     const rotFaces = ["D", "B", "R", "L", "F", "U"];
     for (const f of rotFaces) {
@@ -1662,12 +1601,9 @@ body {
         const cand = cloneNet(net3d);
         cand[f] = rotateGridCW(cand[f], r);
         const res = parseCanonicalNetToCubie(cand);
-        if (!res.error) {
-          return { canonNet: cand, cubie: res, autoHealed: true };
-        }
+        if (!res.error) return { canonNet: cand, cubie: res, autoHealed: true };
       }
     }
-
     return { error: primaryRes.error };
   }
 
@@ -1690,7 +1626,6 @@ body {
     return { valid: true, reason: "OK (54/54, кубик решаем)" };
   }
 
-  // --- РЕШАТЕЛЬ КОЦЕМБЫ (KOCIEMBA TWO-PHASE) ---
   const KOCIEMBA = (() => {
     const MOVES_18 = ["U", "U2", "U'", "R", "R2", "R'", "F", "F2", "F'", "D", "D2", "D'", "L", "L2", "L'", "B", "B2", "B'"];
     const PHASE2_MOVES = [0, 1, 2, 4, 7, 9, 10, 11, 13, 16];
@@ -1803,23 +1738,27 @@ body {
   }
 
   // ============================================================================
-  // КИНЕМАТИКА РОБОТА И СИМУЛЯТОР ШАГОВ + 3D ПРОЕКЦИЯ ОРИЕНТАЦИИ
+  // КИНЕМАТИКА РОБОТА (ТОЛКАТЕЛЬ: F -> U -> B -> D -> F) И 3D-ПРОЕКЦИЯ
   // ============================================================================
 
-  // Положение граней кубика в слотах робота после завершения сканирования D:
-  // Верх (U) = D, Низ (D) = U, Фронт (F) = L, Тыл (B) = R, Лево (L) = B, Право (R) = F
+  // Ориентация после сканирования всех 6 сторон (U -> F -> R -> B -> L -> D)
   function getPostScanOrientation() {
     return { U: "D", D: "U", F: "L", B: "R", L: "B", R: "F" };
   }
 
-  // Толкатель (Порт A) опрокидывает кубик назад: F -> U -> B -> D -> F
+  // Толкатель (Порт A): F -> U -> B -> D -> F
   function simPushFlip(o) {
-    return { D: o.B, B: o.U, U: o.F, F: o.D, R: o.R, L: o.L };
+    return {
+      U: o.F,
+      B: o.U,
+      D: o.B,
+      F: o.D,
+      R: o.R,
+      L: o.L
+    };
   }
 
-  // Поворот площадки (Порт C) на quarterTurns * 90°
-  // platformSign = +1: L -> F -> R -> B -> L
-  // platformSign = -1: R -> F -> L -> B -> R
+  // Поворот площадки (Порт C) на +90° (вправо): L -> F -> R -> B -> L
   function simTurnPlatform(o, quarterTurns, platformSign = 1) {
     const t = (((quarterTurns * platformSign) % 4) + 4) % 4;
     let cur = { ...o };
@@ -1829,7 +1768,7 @@ body {
     return cur;
   }
 
-  // Применяет физическое опрокидывание толкателем (F -> U -> B -> D -> F) к наклейкам для 3D-вида
+  // 3D-опрокидывание наклеек по схеме F -> U -> B -> D -> F
   function sim3dFlipNet(net) {
     return {
       U: net.F.slice(),
@@ -1841,7 +1780,7 @@ body {
     };
   }
 
-  // Применяет физический поворот платформы на quarterTurns * 90° к наклейкам для 3D-вида
+  // 3D-поворот платформы по схеме L -> F -> R -> B -> L
   function sim3dTurnPlatformNet(net, quarterTurns, platformSign = 1) {
     const t = (((quarterTurns * platformSign) % 4) + 4) % 4;
     let cur = cloneNet(net);
@@ -1858,20 +1797,17 @@ body {
     return cur;
   }
 
-  // Возвращает 3D-раскладку кубика в положении ПОСЛЕ окончания сканирования (грань D вверху)
   function getPostScan3dDisplayNet(canonNet, platformSign = 1) {
-    // Повторяем реальные движения сканирования: U -> F -> R -> B -> L -> D
     let view = cloneNet(canonNet);
-    view = sim3dFlipNet(view); // на F
-    view = sim3dFlipNet(sim3dTurnPlatformNet(view, 1, platformSign)); // на R
-    view = sim3dFlipNet(view); // на B
-    view = sim3dFlipNet(view); // на L
-    view = sim3dFlipNet(sim3dTurnPlatformNet(view, -1, platformSign)); // на D (теперь D вверху!)
+    view = sim3dFlipNet(view); // F -> U
+    view = sim3dFlipNet(sim3dTurnPlatformNet(view, 1, platformSign)); // R -> U
+    view = sim3dFlipNet(view); // B -> U
+    view = sim3dFlipNet(view); // L -> U
+    view = sim3dFlipNet(sim3dTurnPlatformNet(view, -1, platformSign)); // D -> U
     return view;
   }
 
-  // Генератор последовательности действий робота под заданную кинематику
-  function buildRobotStepsFromMoves(moves, platformSign = 1, bottomSign = 1) {
+  function buildRobotStepsFromMoves(moves, platformSign = 1, bottomSign = -1) {
     let ori = getPostScanOrientation();
 
     function findSlot(o, targetFace) {
@@ -1889,7 +1825,7 @@ body {
 
       let slot = findSlot(ori, targetFace);
 
-      // 1. Выводим целевую грань в слот B (тыл), откуда толкатель опрокинет её на платформу D
+      // 1. Выводим целевую грань в слот B (тыл), откуда толкатель опрокинет её на платформу D (B -> D)
       if (slot === "R") {
         const turnDir = platformSign;
         actions.push({ type: "rotateC", turns: turnDir });
@@ -1909,7 +1845,7 @@ body {
         slot = findSlot(ori, targetFace);
       }
 
-      // 2. Опрокидываем целевую грань на нижнюю платформу (слот D)
+      // 2. Опрокидываем целевую грань на платформу D (F -> U -> B -> D)
       if (slot === "B") {
         actions.push({ type: "flipA" });
         descParts.push("толкнуть-вернуть");
@@ -1920,7 +1856,7 @@ body {
         ori = simPushFlip(simPushFlip(ori));
       }
 
-      // 3. Зажимаем верхние 2 слоя клешней и крутим нижний слой на нужный угол
+      // 3. Зажимаем верхние 2 слоя и крутим нижний слой
       const robotBottomTurns = moveCwTurns === 2 ? 2 : moveCwTurns * bottomSign;
       const angleLabel = robotBottomTurns === 2 ? "180°" : robotBottomTurns === -1 ? "влево -90°" : "вправо +90°";
 
@@ -1939,7 +1875,7 @@ body {
     });
   }
 
-  function applySingleSimAction(simCube, ori, flags, act, platformSign = 1, bottomSign = 1) {
+  function applySingleSimAction(simCube, ori, flags, act, platformSign = 1, bottomSign = -1) {
     if (act.type === "clampB") {
       flags.clamped = true;
       return { ok: true, simCube, ori };
@@ -1967,13 +1903,13 @@ body {
     return { ok: true, simCube, ori };
   }
 
-  // Автоматическая верификация и подбор осей кинематики (100% сходимость)
   function buildAndVerifyRobotPlan(canonNet, moves) {
+    const preferredBottom = state.invertBottomLayer ? 1 : -1;
     const combos = [
-      { platformSign: 1, bottomSign: -1 },
-      { platformSign: 1, bottomSign: 1 },
-      { platformSign: -1, bottomSign: 1 },
-      { platformSign: -1, bottomSign: -1 }
+      { platformSign: 1, bottomSign: preferredBottom },
+      { platformSign: 1, bottomSign: -preferredBottom },
+      { platformSign: -1, bottomSign: preferredBottom },
+      { platformSign: -1, bottomSign: -preferredBottom }
     ];
 
     for (const cfg of combos) {
@@ -2006,16 +1942,15 @@ body {
 
     return {
       ok: false,
-      steps: buildRobotStepsFromMoves(moves, 1, -1),
+      steps: buildRobotStepsFromMoves(moves, 1, preferredBottom),
       platformSign: 1,
-      bottomSign: -1,
+      bottomSign: preferredBottom,
       reason: "Не удалось согласовать кинематику шагов"
     };
   }
 
   let activeKinematics = { platformSign: 1, bottomSign: -1 };
 
-  // Обновление 3D-проекции на каждом шаге сборки с учетом реальных переворотов робота
   function updateLive3dProjectionForStep(step, activeStepIndex) {
     const resolved = resolveCanonicalNetAndCubie(state.cubeNet);
     if (resolved.error) return;
@@ -2384,10 +2319,8 @@ body {
       const anyScanned = Object.values(state.scannedFaces).some(Boolean);
 
       if (!anyScanned) {
-        // До начала сканирования — стандартный вид U-F-R
         renderCube3d(net3d, "3D-модель: вид до сканирования (вверху U, фронт F, право R)");
       } else {
-        // После сканирования / загрузки сетки — реальное положение в роботе (грань D вверху)
         const postScanView = getPostScan3dDisplayNet(net3d, activeKinematics.platformSign || 1);
         const info = report.valid
           ? "3D-модель в роботе (вверху D, фронт L, право F) — готово к сборке"
