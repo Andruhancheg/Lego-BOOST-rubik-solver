@@ -980,25 +980,92 @@ body {
     stage.addEventListener("pointercancel", onUp);
   }
 
-  function renderCube3d(displayNet, rotInfoText) {
-    const summary = $("cube3dRotSummary");
-    if (summary && rotInfoText) summary.textContent = rotInfoText;
+  // --- ПРОЕКЦИЯ КУБИКА С УЧЕТОМ РЕАЛЬНОЙ ОРИЕНТАЦИИ В РОБОТЕ ---
 
-    for (const f of ["U", "D", "F", "B", "R", "L"]) {
-      const faceEl = $("c3dFace_" + f);
-      if (!faceEl) continue;
-      const arr = displayNet[f] || Array(9).fill("X");
-      faceEl.innerHTML = "";
-      arr.forEach((c, idx) => {
-        const cell = document.createElement("div");
-        cell.className = "cube3d-sticker";
-        cell.style.backgroundColor = (COLORS[c] || COLORS.X).hex;
-        if (idx === 4) cell.textContent = f;
-        faceEl.appendChild(cell);
-      });
-    }
+  // Применяет физическое опрокидывание толкателем (F -> U -> B -> D -> F) к наклейкам для 3D-вида
+  function sim3dFlipNet(net) {
+    return {
+      U: net.F.slice(),
+      B: rot180Arr(net.U),
+      D: rot180Arr(net.B),
+      F: net.D.slice(),
+      R: rot90CWArr(net.R),
+      L: rot90CCWArr(net.L)
+    };
   }
 
+  // Применяет физический поворот платформы на +90° (L -> F -> R -> B -> L) к наклейкам для 3D-вида
+  function sim3dTurnPlatformNet(net, quarterTurns, platformSign = 1) {
+    const t = (((quarterTurns * platformSign) % 4) + 4) % 4;
+    let cur = cloneNet(net);
+    for (let i = 0; i < t; i++) {
+      cur = {
+        U: rot90CCWArr(cur.U),
+        D: rot90CWArr(cur.D),
+        F: cur.L.slice(),
+        R: cur.F.slice(),
+        B: cur.R.slice(),
+        L: cur.B.slice()
+      };
+    }
+    return cur;
+  }
+
+  // Возвращает 3D-раскладку кубика в положении ПОСЛЕ окончания сканирования (грань D вверху)
+  function getPostScan3dDisplayNet(canonNet, platformSign = 1) {
+    // Повторяем реальные движения сканирования: U -> F -> R -> B -> L -> D
+    let view = cloneNet(canonNet);
+    view = sim3dFlipNet(view); // на F
+    view = sim3dFlipNet(sim3dTurnPlatformNet(view, 1, platformSign)); // на R
+    view = sim3dFlipNet(view); // на B
+    view = sim3dFlipNet(view); // на L
+    view = sim3dFlipNet(sim3dTurnPlatformNet(view, -1, platformSign)); // на D (теперь D вверху!)
+    return view;
+  }
+
+  // Обновление 3D-проекции на каждом шаге сборки с учетом реальных переворотов робота
+  function updateLive3dProjectionForStep(step, activeStepIndex) {
+    const resolved = resolveCanonicalNetAndCubie(state.cubeNet);
+    if (resolved.error) return;
+
+    const pSign = activeKinematics.platformSign || 1;
+    const bSign = activeKinematics.bottomSign || -1;
+
+    let simCube = cloneNet(resolved.canonNet);
+    let ori = getPostScanOrientation();
+    let display3d = getPostScan3dDisplayNet(simCube, pSign);
+    const flags = { clamped: false };
+
+    for (let i = 0; i <= activeStepIndex && i < state.plannedSteps.length; i++) {
+      const s = state.plannedSteps[i];
+      for (const act of s.actions) {
+        const res = applySingleSimAction(simCube, ori, flags, act, pSign, bSign);
+        if (!res.ok) break;
+        simCube = res.simCube;
+        ori = res.ori;
+
+        // Синхронно обновляем визуальную 3D-ориентацию кубика в слотах робота
+        if (act.type === "flipA") {
+          display3d = sim3dFlipNet(display3d);
+        } else if (act.type === "rotateC") {
+          if (!flags.clamped) {
+            display3d = sim3dTurnPlatformNet(display3d, act.turns, pSign);
+          } else {
+            // При зажатой клешне крутится только нижний слой (слот D в роботе)
+            const cw = (((act.turns * bSign) % 4) + 4) % 4;
+            for (let k = 0; k < cw; k++) {
+              display3d = applyBasicMove(display3d, "D");
+            }
+          }
+        }
+      }
+    }
+
+    state.live3dNet = display3d;
+    state.live3dLabel = `Шаг ${step.index}/${state.plannedSteps.length} (${step.move}): вверху=${ori.U}, фронт=${ori.F}, право=${ori.R}`;
+    renderCube3d(state.live3dNet, state.live3dLabel);
+  }
+  
   // --- КОНВЕРТАЦИЯ RGB -> HSV И УСТОЙЧИВАЯ КЛАССИФИКАЦИЯ ---
   function rgbToHsv(r, g, b) {
     const rn = r / 255;
@@ -1974,29 +2041,7 @@ body {
   }
 
   let activeKinematics = { platformSign: 1, bottomSign: -1 };
-
-  function updateLive3dProjectionForStep(step, activeStepIndex) {
-    const resolved = resolveCanonicalNetAndCubie(state.cubeNet);
-    if (resolved.error) return;
-    let simCube = cloneNet(resolved.canonNet);
-    let ori = getPostScanOrientation();
-    const flags = { clamped: false };
-
-    for (let i = 0; i <= activeStepIndex && i < state.plannedSteps.length; i++) {
-      const s = state.plannedSteps[i];
-      for (const act of s.actions) {
-        const res = applySingleSimAction(simCube, ori, flags, act, activeKinematics.platformSign, activeKinematics.bottomSign);
-        if (!res.ok) break;
-        simCube = res.simCube;
-        ori = res.ori;
-      }
-    }
-
-    state.live3dNet = simCube;
-    state.live3dLabel = `3D-проекция шага ${step.index}/${state.plannedSteps.length} (${step.move}): низ=${ori.D}, фронт=${ori.F}`;
-    renderCube3d(state.live3dNet, state.live3dLabel);
-  }
-
+  
   function renderStepsMonitor() {
     const monitor = $("stepsMonitor");
     const countBadge = $("stepsCountBadge");
@@ -2249,22 +2294,7 @@ body {
     const simBadge = $("simVerifyBadge");
     if (simBadge) simBadge.classList.add("hidden");
   };
-
-  function renderAllCubeViews() {
-    document.querySelectorAll(".face-box").forEach((box) => {
-      const f = box.dataset.face;
-      const faceColors = state.cubeNet[f] || Array(9).fill("X");
-      box.classList.toggle("active-face", f === state.activeFace);
-      box.classList.toggle("scanned-face", !!state.scannedFaces[f] && f !== state.activeFace);
-      box.innerHTML = "";
-      faceColors.forEach((c) => {
-        const s = document.createElement("div");
-        s.className = "sticker";
-        s.style.backgroundColor = (COLORS[c] || COLORS.X).hex;
-        box.appendChild(s);
-      });
-    });
-
+  
     const badge = $("activeFaceBadge");
     if (badge) badge.textContent = state.activeFace;
     const title = $("selectedFaceTitle");
@@ -2322,12 +2352,20 @@ body {
       renderCube3d(state.live3dNet, state.live3dLabel || "3D-проекция шага сборки");
     } else {
       const net3d = buildCorrect3dNet(state.cubeNet);
-      const info = report.valid
-        ? "3D-модель: развертка «оригами» (OK — 54/54)"
-        : "3D-модель: развертка «оригами»";
-      renderCube3d(net3d, info);
+      const anyScanned = Object.values(state.scannedFaces).some(Boolean);
+
+      if (!anyScanned) {
+        // До начала сканирования — стандартный вид U-F-R
+        renderCube3d(net3d, "3D-модель: вид до сканирования (вверху U, фронт F, право R)");
+      } else {
+        // После сканирования / загрузки сетки — реальное положение в роботе (грань D вверху)
+        const postScanView = getPostScan3dDisplayNet(net3d, activeKinematics.platformSign || 1);
+        const info = report.valid
+          ? "3D-модель в роботе (вверху D, фронт L, право F) — готово к сборке"
+          : "3D-модель в роботе (вверху D)";
+        renderCube3d(postScanView, info);
+      }
     }
-  }
 
   async function executeRobotAction(act) {
     if (state.emergencyStop) return;
