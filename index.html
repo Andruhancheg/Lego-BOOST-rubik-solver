@@ -1,10 +1,10 @@
-<!-- LEGO Boost Rubik's Cube Solver v0.60 (Exact D->B->U->F->D Flip & +90° Reset) -->
+<!-- LEGO Boost Rubik's Cube Solver v0.61 (Exact 3D Facelet Orientation Tracking) -->
 <!DOCTYPE html>
 <html lang="ru">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-<title>LEGO Boost Rubik's Cube Solver v0.60</title>
+<title>LEGO Boost Rubik's Cube Solver v0.61</title>
 <script src="https://cdn.tailwindcss.com"></script>
 <style>
 body {
@@ -157,8 +157,8 @@ body {
 
 <header class="sticky top-0 z-30 bg-slate-950/95 backdrop-blur border-b border-slate-800 px-3 pt-1.5 pb-2.5">
   <div class="flex items-center justify-between text-[11px] font-mono text-slate-400 mb-1.5 px-1">
-    <span id="appVersion" class="text-sky-400 font-bold">v0.60</span>
-    <span id="jsStatus" class="text-emerald-400">SYSTEM: READY (FLIP D->B->U->F->D & +90° RESET v0.60)</span>
+    <span id="appVersion" class="text-sky-400 font-bold">v0.61</span>
+    <span id="jsStatus" class="text-emerald-400">SYSTEM: READY (3D FACELET ROTATION TRACKING v0.61)</span>
   </div>
 
   <div class="flex items-center justify-between gap-2">
@@ -283,7 +283,6 @@ body {
       </div>
     </div>
 
-    <!-- Поле для вставки и загрузки ранее скопированной раскладки -->
     <div id="pasteLayoutContainer" class="hidden bg-slate-950 border border-sky-800/70 rounded-xl p-2.5 space-y-2">
       <div class="flex items-center justify-between text-[11px] text-sky-300">
         <span>Вставьте текст раскладки (START_NET_V1 или JSON):</span>
@@ -826,7 +825,7 @@ body {
   };
 
   try {
-    const saved = localStorage.getItem("lego_rubik_cfg_v060");
+    const saved = localStorage.getItem("lego_rubik_cfg_v061");
     if (saved) Object.assign(state.config, JSON.parse(saved));
   } catch (e) {}
 
@@ -834,7 +833,7 @@ body {
 
   function saveConfig() {
     try {
-      localStorage.setItem("lego_rubik_cfg_v060", JSON.stringify(state.config));
+      localStorage.setItem("lego_rubik_cfg_v061", JSON.stringify(state.config));
     } catch (e) {}
   }
 
@@ -1438,8 +1437,6 @@ body {
     }
   };
 
-  // Возвращает кубик из положения после сканирования D обратно в стартовое положение:
-  // Толкнуть-вернуть ×2 -> Поворот вправо +90°
   async function returnCubeToStartPoseAfterScan() {
     if (state.emergencyStop) return;
     await window.flipCubeCycle();
@@ -1842,15 +1839,14 @@ body {
   }
 
   // ============================================================================
-  // КИНЕМАТИКА РОБОТА (ТОЛКАТЕЛЬ: D -> B -> U -> F -> D) ИЗ СТАРТОВОЙ ПОЗЫ
+  // КИНЕМАТИКА РОБОТА (ТОЛКАТЕЛЬ: D -> B -> U -> F -> D) И ТОЧНЫЙ 3D-ТРЕКИНГ
   // ============================================================================
 
   function getCanonicalStartOrientation() {
     return { U: "U", D: "D", F: "F", B: "B", L: "L", R: "R" };
   }
 
-  // Толкатель (Порт A) перекидывает кубик с грани D на B:
-  // D -> B, B -> U, U -> F, F -> D (на платформу D опускается грань из слота F!)
+  // Толкатель (Порт A): D -> B, B -> U, U -> F, F -> D
   function simPushFlip(o) {
     return {
       B: o.D,
@@ -1872,13 +1868,43 @@ body {
     return cur;
   }
 
-  function projectSimCubeToRobot3d(simCube, ori) {
-    const out = {};
-    for (const slot of ["U", "D", "F", "B", "R", "L"]) {
-      const logicFace = ori[slot];
-      out[slot] = simCube[logicFace].slice();
+  // Точный 3D-переворот наклеек при опрокидывании D -> B -> U -> F -> D
+  function sim3dFlipNet(net) {
+    return {
+      D: net.F.slice(),
+      F: net.U.slice(),
+      U: rot180Arr(net.B),
+      B: rot180Arr(net.D),
+      R: rot90CCWArr(net.R),
+      L: rot90CWArr(net.L)
+    };
+  }
+
+  // Точный 3D-поворот всей площадки на quarterTurns * 90° (L -> F -> R -> B -> L)
+  function sim3dTurnPlatformNet(net, quarterTurns) {
+    const t = ((quarterTurns % 4) + 4) % 4;
+    let cur = cloneNet(net);
+    for (let i = 0; i < t; i++) {
+      cur = {
+        U: rot90CCWArr(cur.U),
+        D: rot90CWArr(cur.D),
+        F: cur.L.slice(),
+        R: cur.F.slice(),
+        B: cur.R.slice(),
+        L: cur.B.slice()
+      };
     }
-    return out;
+    return cur;
+  }
+
+  // Точный 3D-поворот нижнего слоя (слот D) при зажатой клешне
+  function sim3dRotateBottomSlice(net, robotTurns, bottomSign) {
+    const cwBottom = (((robotTurns * bottomSign) % 4) + 4) % 4;
+    let cur = cloneNet(net);
+    for (let k = 0; k < cwBottom; k++) {
+      cur = applyBasicMove(cur, "D");
+    }
+    return cur;
   }
 
   function buildRobotStepsFromMoves(moves, bottomSign = -1) {
@@ -2013,6 +2039,7 @@ body {
     const bSign = getActiveBottomSign();
     let simCube = cloneNet(resolved.canonNet);
     let ori = getCanonicalStartOrientation();
+    let display3d = cloneNet(resolved.canonNet);
     const flags = { clamped: false };
 
     for (let i = 0; i <= activeStepIndex && i < state.plannedSteps.length; i++) {
@@ -2022,10 +2049,20 @@ body {
         if (!res.ok) break;
         simCube = res.simCube;
         ori = res.ori;
+
+        if (act.type === "flipA") {
+          display3d = sim3dFlipNet(display3d);
+        } else if (act.type === "rotateC") {
+          if (!flags.clamped) {
+            display3d = sim3dTurnPlatformNet(display3d, act.turns);
+          } else {
+            display3d = sim3dRotateBottomSlice(display3d, act.turns, bSign);
+          }
+        }
       }
     }
 
-    state.live3dNet = projectSimCubeToRobot3d(simCube, ori);
+    state.live3dNet = display3d;
     state.live3dLabel = isSolved(simCube)
       ? `Шаг ${step.index}/${state.plannedSteps.length} (${step.move}): КУБИК СОБРАН (вверху=${ori.U})`
       : `Шаг ${step.index}/${state.plannedSteps.length} (${step.move}): вверху=${ori.U}, фронт=${ori.F}, право=${ori.R}`;
@@ -2120,7 +2157,6 @@ body {
     updatePlannedStepsFromCube();
   };
 
-  // После сканирования [D] следующее нажатие «Плэй / Шаг» выполняет: Толкнуть ×2 → Поворот +90°
   window.playScanStep = async function () {
     const now = performance.now();
     if (now - state.lastScanClickTs < 1000) return;
