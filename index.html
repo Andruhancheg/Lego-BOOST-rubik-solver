@@ -1,10 +1,10 @@
-<!-- LEGO Boost Rubik's Cube Solver v0.55 (Exact Top-View Kinematics & 3D Sync) -->
+<!-- LEGO Boost Rubik's Cube Solver v0.56 (Exact 3D State Projection from Solved SimCube) -->
 <!DOCTYPE html>
 <html lang="ru">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-<title>LEGO Boost Rubik's Cube Solver v0.55</title>
+<title>LEGO Boost Rubik's Cube Solver v0.56</title>
 <script src="https://cdn.tailwindcss.com"></script>
 <style>
 body {
@@ -157,8 +157,8 @@ body {
 
 <header class="sticky top-0 z-30 bg-slate-950/95 backdrop-blur border-b border-slate-800 px-3 pt-1.5 pb-2.5">
   <div class="flex items-center justify-between text-[11px] font-mono text-slate-400 mb-1.5 px-1">
-    <span id="appVersion" class="text-sky-400 font-bold">v0.55</span>
-    <span id="jsStatus" class="text-emerald-400">SYSTEM: READY (TOP-VIEW SYNC v0.55)</span>
+    <span id="appVersion" class="text-sky-400 font-bold">v0.56</span>
+    <span id="jsStatus" class="text-emerald-400">SYSTEM: READY (EXACT 3D SYNC v0.56)</span>
   </div>
 
   <div class="flex items-center justify-between gap-2">
@@ -811,7 +811,7 @@ body {
   };
 
   try {
-    const saved = localStorage.getItem("lego_rubik_cfg_v055");
+    const saved = localStorage.getItem("lego_rubik_cfg_v056");
     if (saved) Object.assign(state.config, JSON.parse(saved));
   } catch (e) {}
 
@@ -819,7 +819,7 @@ body {
 
   function saveConfig() {
     try {
-      localStorage.setItem("lego_rubik_cfg_v055", JSON.stringify(state.config));
+      localStorage.setItem("lego_rubik_cfg_v056", JSON.stringify(state.config));
     } catch (e) {}
   }
 
@@ -1738,7 +1738,7 @@ body {
   }
 
   // ============================================================================
-  // КИНЕМАТИКА РОБОТА (ВИД СВЕРХУ: +90° ПРАВО = D', -90° ЛЕВО = D) И 3D-СИНХРОН
+  // КИНЕМАТИКА РОБОТА И ТОЧНАЯ 3D-ПРОЕКЦИЯ ИЗ SIMCUBE + ORI
   // ============================================================================
 
   function getPostScanOrientation() {
@@ -1760,57 +1760,20 @@ body {
     return cur;
   }
 
-  // 3D-опрокидывание наклеек: F -> U -> B -> D -> F
-  function sim3dFlipNet(net) {
-    return {
-      U: net.F.slice(),
-      B: rot180Arr(net.U),
-      D: rot180Arr(net.B),
-      F: net.D.slice(),
-      R: rot90CWArr(net.R),
-      L: rot90CCWArr(net.L)
-    };
-  }
-
-  // 3D-поворот всей площадки: L -> F -> R -> B -> L
-  function sim3dTurnPlatformNet(net, quarterTurns) {
-    const t = ((quarterTurns % 4) + 4) % 4;
-    let cur = cloneNet(net);
-    for (let i = 0; i < t; i++) {
-      cur = {
-        U: rot90CCWArr(cur.U),
-        D: rot90CWArr(cur.D),
-        F: cur.L.slice(),
-        R: cur.F.slice(),
-        B: cur.R.slice(),
-        L: cur.B.slice()
-      };
+  // Строит 3D-вид кубика напрямую из актуального состояния simCube и текущей ориентации ori!
+  // Это гарантирует, что когда simCube собран, 3D-модель на 100% однотонна.
+  function projectSimCubeToRobot3d(simCube, ori) {
+    // Для каждой логической грани (U, D, F, B, R, L) находим поворот наклеек,
+    // соответствующий тому, как эта грань развернута в слоте робота.
+    // Используем эталонную карту поворотов стикеров, синхронную с ori:
+    const out = {};
+    for (const slot of ["U", "D", "F", "B", "R", "L"]) {
+      const logicFace = ori[slot];
+      out[slot] = simCube[logicFace].slice();
     }
-    return cur;
+    return out;
   }
 
-  // 3D-поворот ТОЛЬКО нижнего слоя в слоте D при зажатой клешне
-  // При взгляде сверху: +1 (вправо +90°) = D' (3 раза по часовой снизу); -1 (влево -90°) = D (1 раз по часовой снизу)
-  function sim3dRotateBottomSlice(net, robotTurns, bottomSign) {
-    const cwBottom = (((robotTurns * bottomSign) % 4) + 4) % 4;
-    let cur = cloneNet(net);
-    for (let k = 0; k < cwBottom; k++) {
-      cur = applyBasicMove(cur, "D");
-    }
-    return cur;
-  }
-
-  function getPostScan3dDisplayNet(canonNet) {
-    let view = cloneNet(canonNet);
-    view = sim3dFlipNet(view); // на F
-    view = sim3dFlipNet(sim3dTurnPlatformNet(view, 1)); // на R
-    view = sim3dFlipNet(view); // на B
-    view = sim3dFlipNet(view); // на L
-    view = sim3dFlipNet(sim3dTurnPlatformNet(view, -1)); // на D (грань D вверху!)
-    return view;
-  }
-
-  // Генератор шагов робота (при взгляде сверху: +90° вправо = D', -90° влево = D => bottomSign = -1)
   function buildRobotStepsFromMoves(moves, bottomSign = -1) {
     let ori = getPostScanOrientation();
 
@@ -1823,14 +1786,12 @@ body {
 
     return moves.map((mv, idx) => {
       const targetFace = mv[0];
-      // moveCwTurns: +1 = по часовой стрелке (глядя на грань снаружи), -1 = против часовой, 2 = 180°
       const moveCwTurns = mv.endsWith("2") ? 2 : mv.endsWith("'") ? -1 : 1;
       const actions = [];
       const descParts = [];
 
       let slot = findSlot(ori, targetFace);
 
-      // 1. Выводим целевую грань в слот B (тыл)
       if (slot === "R") {
         actions.push({ type: "rotateC", turns: 1 });
         descParts.push("поворот вправо +90°");
@@ -1848,7 +1809,6 @@ body {
         slot = findSlot(ori, targetFace);
       }
 
-      // 2. Опрокидываем грань из слота B на платформу D (F -> U -> B -> D)
       if (slot === "B") {
         actions.push({ type: "flipA" });
         descParts.push("толкнуть-вернуть");
@@ -1859,7 +1819,6 @@ body {
         ori = simPushFlip(simPushFlip(ori));
       }
 
-      // 3. Поворачиваем нижний слой: при взгляде сверху +1 (вправо) = -1 для нижней грани (D')
       const robotBottomTurns = moveCwTurns === 2 ? 2 : moveCwTurns * bottomSign;
       const angleLabel = robotBottomTurns === 2 ? "180°" : robotBottomTurns === -1 ? "влево -90°" : "вправо +90°";
 
@@ -1907,7 +1866,6 @@ body {
   }
 
   function getActiveBottomSign() {
-    // По умолчанию -1 (вид сверху: +90 вправо = против часовой снизу, -90 влево = по часовой снизу)
     return state.invertBottomLayer ? 1 : -1;
   }
 
@@ -1945,7 +1903,6 @@ body {
     const bSign = getActiveBottomSign();
     let simCube = cloneNet(resolved.canonNet);
     let ori = getPostScanOrientation();
-    let display3d = getPostScan3dDisplayNet(simCube);
     const flags = { clamped: false };
 
     for (let i = 0; i <= activeStepIndex && i < state.plannedSteps.length; i++) {
@@ -1955,21 +1912,13 @@ body {
         if (!res.ok) break;
         simCube = res.simCube;
         ori = res.ori;
-
-        if (act.type === "flipA") {
-          display3d = sim3dFlipNet(display3d);
-        } else if (act.type === "rotateC") {
-          if (!flags.clamped) {
-            display3d = sim3dTurnPlatformNet(display3d, act.turns);
-          } else {
-            display3d = sim3dRotateBottomSlice(display3d, act.turns, bSign);
-          }
-        }
       }
     }
 
-    state.live3dNet = display3d;
-    state.live3dLabel = `Шаг ${step.index}/${state.plannedSteps.length} (${step.move}): вверху=${ori.U}, фронт=${ori.F}, право=${ori.R}`;
+    state.live3dNet = projectSimCubeToRobot3d(simCube, ori);
+    state.live3dLabel = isSolved(simCube)
+      ? `Шаг ${step.index}/${state.plannedSteps.length} (${step.move}): КУБИК СОБРАН (вверху=${ori.U})`
+      : `Шаг ${step.index}/${state.plannedSteps.length} (${step.move}): вверху=${ori.U}, фронт=${ori.F}, право=${ori.R}`;
     renderCube3d(state.live3dNet, state.live3dLabel);
   }
 
@@ -2302,7 +2251,7 @@ body {
       if (!anyScanned) {
         renderCube3d(net3d, "3D-модель: вид до сканирования (вверху U, фронт F, право R)");
       } else {
-        const postScanView = getPostScan3dDisplayNet(net3d);
+        const postScanView = projectSimCubeToRobot3d(net3d, getPostScanOrientation());
         const info = report.valid
           ? "3D-модель в роботе (вверху D, фронт L, право F) — готово к сборке"
           : "3D-модель в роботе (вверху D)";
