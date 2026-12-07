@@ -1,10 +1,10 @@
-<!-- LEGO Boost Rubik's Cube Solver v0.57 (Scanned 3D Orientation Fix + Paste Layout Box) -->
+<!-- LEGO Boost Rubik's Cube Solver v0.58 (Exact Side-Shift F->L, R->F, B->R, L->B & D Rotation) -->
 <!DOCTYPE html>
 <html lang="ru">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-<title>LEGO Boost Rubik's Cube Solver v0.57</title>
+<title>LEGO Boost Rubik's Cube Solver v0.58</title>
 <script src="https://cdn.tailwindcss.com"></script>
 <style>
 body {
@@ -157,8 +157,8 @@ body {
 
 <header class="sticky top-0 z-30 bg-slate-950/95 backdrop-blur border-b border-slate-800 px-3 pt-1.5 pb-2.5">
   <div class="flex items-center justify-between text-[11px] font-mono text-slate-400 mb-1.5 px-1">
-    <span id="appVersion" class="text-sky-400 font-bold">v0.57</span>
-    <span id="jsStatus" class="text-emerald-400">SYSTEM: READY (3D SCAN ORIENTATION + PASTE BOX v0.57)</span>
+    <span id="appVersion" class="text-sky-400 font-bold">v0.58</span>
+    <span id="jsStatus" class="text-emerald-400">SYSTEM: READY (3D SHIFT R->F->L->B->R + D90 v0.58)</span>
   </div>
 
   <div class="flex items-center justify-between gap-2">
@@ -352,6 +352,11 @@ body {
           <p id="cube3dRotSummary" class="text-[10px] font-mono text-slate-400">Потяните мышью или пальцем для вращения 3D-куба</p>
         </div>
         <div class="flex items-center gap-1 shrink-0">
+          <button type="button" onclick="window.cycle3dBottomRot()" title="Поправка поворота грани D в 3D"
+            id="btn3dBottomRot"
+            class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[10px] font-mono text-amber-300 border border-slate-700 cursor-pointer">
+            D:+90°
+          </button>
           <button type="button" onclick="window.setCube3dView(-26, -34)"
             class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[10px] text-slate-200 border border-slate-700 cursor-pointer">
             U-F-R
@@ -826,6 +831,7 @@ body {
     live3dNet: null,
     live3dLabel: null,
     invertBottomLayer: false,
+    bottom3dCwTurns: 1, // +90° (вид сверху со стороны U)
     view3d: { rotX: -26, rotY: -34, dragging: false, lastX: 0, lastY: 0 },
     config: {
       invA: true, degA: 85, spdA: 85,
@@ -836,7 +842,7 @@ body {
   };
 
   try {
-    const saved = localStorage.getItem("lego_rubik_cfg_v057");
+    const saved = localStorage.getItem("lego_rubik_cfg_v058");
     if (saved) Object.assign(state.config, JSON.parse(saved));
   } catch (e) {}
 
@@ -844,7 +850,7 @@ body {
 
   function saveConfig() {
     try {
-      localStorage.setItem("lego_rubik_cfg_v057", JSON.stringify(state.config));
+      localStorage.setItem("lego_rubik_cfg_v058", JSON.stringify(state.config));
     } catch (e) {}
   }
 
@@ -881,6 +887,16 @@ body {
     if (lbl) lbl.textContent = locked ? "Переворот..." : "Плэй / Шаг";
   }
 
+  window.cycle3dBottomRot = function () {
+    state.bottom3dCwTurns = (state.bottom3dCwTurns + 1) % 4;
+    const labels = ["D:0°", "D:+90°", "D:180°", "D:-90°"];
+    const btn = $("btn3dBottomRot");
+    if (btn) btn.textContent = labels[state.bottom3dCwTurns];
+    state.live3dNet = null;
+    state.live3dLabel = null;
+    renderAllCubeViews();
+  };
+
   window.toggleLayerTurnDirection = function () {
     state.invertBottomLayer = !state.invertBottomLayer;
     const btn = $("btnInvertLayerDir");
@@ -916,7 +932,6 @@ body {
     const validColors = new Set(["W", "Y", "R", "O", "B", "G", "X"]);
     const parsed = {};
 
-    // 1. Попытка распарсить JSON (если в тексте есть {...})
     const jsonMatch = raw.match(/\{[\s\S]*\}/);
     if (jsonMatch) {
       try {
@@ -931,7 +946,6 @@ body {
       } catch (e) {}
     }
 
-    // 2. Построчный разбор формата U: BYBWWRBWG (перекрывает или дополняет)
     const lines = raw.split(/\r?\n/);
     for (const line of lines) {
       const m = line.trim().match(/^([ULFRBD])\s*:\s*([WYROBGX]{9})$/i);
@@ -1850,7 +1864,7 @@ body {
   }
 
   // ============================================================================
-  // КИНЕМАТИКА РОБОТА И ТОЧНАЯ 3D-ПРОЕКЦИЯ С УЧЕТОМ СКАНИРОВАННОЙ ОРИЕНТАЦИИ
+  // КИНЕМАТИКА РОБОТА И ТОЧНАЯ 3D-ПРОЕКЦИЯ (F->L, R->F, B->R, L->B, D +90° СВЕРХУ)
   // ============================================================================
 
   function getPostScanOrientation() {
@@ -1872,20 +1886,21 @@ body {
     return cur;
   }
 
-  // Преобразование 3D-вида согласно реальному положению на платформе после сканирования:
-  // поворот на -90° (U -> +90°), перенос F <-> L + 180°, B <-> R + 180°, сторона D без изменений
+  // Точная поправка 3D-вида после сканирования:
+  // U — без изменений (уже корректна)
+  // F -> L, R -> F, B -> R, L -> B
+  // D — поворот +90° при взгляде сверху со стороны U
   function applyPostScan3dCalibration(rawSlotsNet) {
     return {
-      U: rot90CWArr(rawSlotsNet.U),
-      F: rot180Arr(rawSlotsNet.L),
-      L: rot180Arr(rawSlotsNet.F),
-      B: rot180Arr(rawSlotsNet.R),
-      R: rot180Arr(rawSlotsNet.B),
-      D: rawSlotsNet.D.slice()
+      U: rawSlotsNet.U.slice(),
+      L: rawSlotsNet.F.slice(),
+      F: rawSlotsNet.R.slice(),
+      R: rawSlotsNet.B.slice(),
+      B: rawSlotsNet.L.slice(),
+      D: rotateGridCW(rawSlotsNet.D, state.bottom3dCwTurns)
     };
   }
 
-  // Строит 3D-вид кубика из актуального состояния simCube и текущей ориентации ori
   function projectSimCubeToRobot3d(simCube, ori) {
     const rawSlots = {};
     for (const slot of ["U", "D", "F", "B", "R", "L"]) {
@@ -2374,7 +2389,7 @@ body {
       } else {
         const postScanView = projectSimCubeToRobot3d(net3d, getPostScanOrientation());
         const info = report.valid
-          ? "3D-модель в роботе (вверху D, U+90°, F↔L+180°, B↔R+180°) — готово к сборке"
+          ? "3D-модель в роботе (вверху D, сдвиг R→F→L→B→R) — готово к сборке"
           : "3D-модель в роботе (вверху D)";
         renderCube3d(postScanView, info);
       }
