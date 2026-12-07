@@ -604,3 +604,2017 @@ body {
         <div>
           <div class="flex justify-between text-slate-300 mb-1">
             <span>Компенсация люфта (Backlash):</span>
+            <span id="valBacklashC" class="font-mono text-amber-400 font-bold">20°</span>
+          </div>
+          <input id="rangeBacklashC" type="range" min="0" max="25" step="1" value="20" class="w-full accent-amber-500" />
+        </div>
+        <div>
+          <div class="flex justify-between text-slate-300 mb-1">
+            <span>Скорость поворота площадки:</span>
+            <span id="valSpdC" class="font-mono text-emerald-400 font-bold">25%</span>
+          </div>
+          <input id="rangeSpdC" type="range" min="25" max="100" step="5" value="25" class="w-full accent-emerald-500" />
+        </div>
+      </div>
+
+      <div class="grid grid-cols-3 gap-2 text-xs font-bold">
+        <button id="btnTurnLeftC" type="button" onclick="window.rotatePlatformC(-1)" class="py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white">↺ -90°</button>
+        <button id="btnTurn180C" type="button" onclick="window.rotatePlatformC(2)" class="py-2.5 rounded-xl bg-teal-700 hover:bg-teal-600 text-white">↻ 180°</button>
+        <button id="btnTurnRightC" type="button" onclick="window.rotatePlatformC(1)" class="py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white">↻ +90°</button>
+      </div>
+      <div class="grid grid-cols-4 gap-1.5 text-xs font-mono">
+        <button type="button" class="nudge-btn py-1.5 rounded bg-slate-800 hover:bg-slate-700" data-port="C" data-delta="-5">-5°</button>
+        <button type="button" class="nudge-btn py-1.5 rounded bg-slate-800 hover:bg-slate-700" data-port="C" data-delta="-1">-1°</button>
+        <button type="button" class="nudge-btn py-1.5 rounded bg-slate-800 hover:bg-slate-700" data-port="C" data-delta="1">+1°</button>
+        <button type="button" class="nudge-btn py-1.5 rounded bg-slate-800 hover:bg-slate-700" data-port="C" data-delta="5">+5°</button>
+      </div>
+    </div>
+
+    <div class="bg-slate-950 border border-slate-800 rounded-2xl p-3">
+      <div class="flex justify-between items-center mb-1.5">
+        <span class="text-xs font-bold text-slate-400">Журнал BLE (LWP 3.0)</span>
+        <button id="btnClearLog" type="button" onclick="document.getElementById('bleLog').innerHTML=''" class="text-[11px] text-slate-500 hover:text-slate-300">Очистить</button>
+      </div>
+      <div id="bleLog" class="h-28 overflow-y-auto font-mono text-[10px] text-emerald-400 space-y-0.5"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  const LWP_SERVICE_UUID = "00001623-1212-efde-1623-785feabcd123";
+  const LWP_CHAR_UUID = "00001624-1212-efde-1623-785feabcd123";
+  const PORTS = { A: 0x00, B: 0x01, C: 0x02, D: 0x03 };
+
+  const COLORS = {
+    W: { name: "Белый", hex: "#f8fafc" },
+    Y: { name: "Желтый", hex: "#facc15" },
+    R: { name: "Красный", hex: "#ef4444" },
+    O: { name: "Оранжевый", hex: "#f97316" },
+    B: { name: "Синий", hex: "#2563eb" },
+    G: { name: "Зеленый", hex: "#16a34a" },
+    X: { name: "Пусто", hex: "#1e293b" }
+  };
+  const COLOR_CYCLE = ["W", "R", "B", "O", "G", "Y"];
+  const SCAN_ORDER = ["U", "F", "R", "B", "L", "D"];
+  const FACE_NAMES = {
+    U: "U (Верх / Камера)",
+    L: "L (Лево)",
+    F: "F (Фронт)",
+    R: "R (Право)",
+    B: "B (Тыл)",
+    D: "D (Низ / Платформа)"
+  };
+
+  const FACE_SCAN_ROT_CW = { U: 0, F: 0, R: 0, B: 0, L: 0, D: 0 };
+
+  const INITIAL_PRESET_NET = {
+    U: ["B", "Y", "B", "W", "W", "R", "B", "W", "G"],
+    L: ["O", "B", "W", "G", "G", "R", "O", "Y", "G"],
+    F: ["R", "O", "O", "B", "R", "G", "W", "W", "R"],
+    R: ["Y", "Y", "R", "Y", "B", "G", "Y", "R", "W"],
+    B: ["Y", "O", "Y", "O", "O", "W", "G", "B", "W"],
+    D: ["R", "R", "G", "B", "Y", "G", "B", "O", "O"]
+  };
+
+  const NET_TO_CAMERA_CW = { U: 0, F: 0, R: 1, B: 1, L: 1, D: 1 };
+
+  function toCameraViewFace(origamiFaceArr, faceKey) {
+    const cw = NET_TO_CAMERA_CW[faceKey] || 0;
+    return rotateGridCW(origamiFaceArr, cw);
+  }
+
+  function fromCameraViewFace(camFaceArr, faceKey) {
+    const cw = NET_TO_CAMERA_CW[faceKey] || 0;
+    return rotateGridCW(camFaceArr, (4 - cw) % 4);
+  }
+
+  function buildCorrect3dNet(origamiNet) {
+    return {
+      U: origamiNet.U.slice(),
+      F: origamiNet.F.slice(),
+      R: origamiNet.R.slice(),
+      L: origamiNet.L.slice(),
+      B: origamiNet.B.slice(),
+      D: origamiNet.D.slice()
+    };
+  }
+
+  function createFreshNet() {
+    return {
+      U: Array(9).fill("X"),
+      L: Array(9).fill("X"),
+      F: Array(9).fill("X"),
+      R: Array(9).fill("X"),
+      B: Array(9).fill("X"),
+      D: Array(9).fill("X")
+    };
+  }
+
+  function createPresetNet() {
+    return {
+      U: INITIAL_PRESET_NET.U.slice(),
+      L: INITIAL_PRESET_NET.L.slice(),
+      F: INITIAL_PRESET_NET.F.slice(),
+      R: INITIAL_PRESET_NET.R.slice(),
+      B: INITIAL_PRESET_NET.B.slice(),
+      D: INITIAL_PRESET_NET.D.slice()
+    };
+  }
+
+  function createFreshRawNet() {
+    return { U: null, L: null, F: null, R: null, B: null, D: null };
+  }
+
+  function createInitialCellMap() {
+    const m = {};
+    for (const f of ["U", "D", "F", "B", "R", "L"]) {
+      m[f] = Array.from({ length: 9 }, (_, i) => ({ face: f, idx: i }));
+    }
+    return m;
+  }
+
+  function rot90CWArr(a) {
+    return [a[6], a[3], a[0], a[7], a[4], a[1], a[8], a[5], a[2]];
+  }
+  function rot90CCWArr(a) {
+    return [a[2], a[5], a[8], a[1], a[4], a[7], a[0], a[3], a[6]];
+  }
+  function rot180Arr(a) {
+    return [a[8], a[7], a[6], a[5], a[4], a[3], a[2], a[1], a[0]];
+  }
+
+  function mapFlipA(m) {
+    return {
+      U: m.F.slice(),
+      B: rot180Arr(m.U),
+      D: rot180Arr(m.B),
+      F: m.D.slice(),
+      R: rot90CWArr(m.R),
+      L: rot90CCWArr(m.L)
+    };
+  }
+
+  function mapMoveRtoF(m) {
+    return {
+      U: rot90CCWArr(m.U),
+      D: rot90CCWArr(m.D),
+      F: m.R.slice(),
+      R: m.B.slice(),
+      B: m.L.slice(),
+      L: m.F.slice()
+    };
+  }
+
+  function mapMoveLtoF(m) {
+    return {
+      U: rot90CWArr(m.U),
+      D: rot90CCWArr(m.D),
+      F: m.L.slice(),
+      R: m.F.slice(),
+      B: m.R.slice(),
+      L: m.B.slice()
+    };
+  }
+
+  function rotateGridCW(arr, times) {
+    let res = arr.slice();
+    const t = ((times % 4) + 4) % 4;
+    for (let i = 0; i < t; i++) {
+      res = [res[6], res[3], res[0], res[7], res[4], res[1], res[8], res[5], res[2]];
+    }
+    return res;
+  }
+
+  const state = {
+    btStatus: "disconnected",
+    demoMode: false,
+    device: null,
+    characteristic: null,
+    bleWriteChain: Promise.resolve(),
+    emergencyStop: false,
+    autoSolving: false,
+    steppingSingle: false,
+    scanningStepBusy: false,
+    lastScanClickTs: 0,
+    scanIndex: 0,
+    cellMap: createInitialCellMap(),
+    scannedFaces: { U: true, L: true, F: true, R: true, B: true, D: true },
+    isPaused: false,
+    mediaStream: null,
+    torchOn: false,
+    liveTimer: null,
+    liveColors: Array(9).fill("X"),
+    liveRawRgb: Array(9).fill(null),
+    rawCapturedRgb: createFreshRawNet(),
+    activeFace: "U",
+    clawAngleB: 0,
+    clawAngleUpdatedTs: 0,
+    clawCalib: { openPos: null, closedPos: null, calibrated: false },
+    plannedSteps: [],
+    cubeNet: createPresetNet(),
+    live3dNet: null,
+    live3dLabel: null,
+    invertBottomLayer: false,
+    view3d: { rotX: -26, rotY: -34, dragging: false, lastX: 0, lastY: 0 },
+    config: {
+      invA: true, degA: 85, spdA: 85,
+      invB: true, degB: 85, spdB: 25,
+      invC: false, gearC: 1, calib90C: 90, backlashC: 20, spdC: 25,
+      camRotOffset: 0
+    }
+  };
+
+  try {
+    const saved = localStorage.getItem("lego_rubik_cfg_v060");
+    if (saved) Object.assign(state.config, JSON.parse(saved));
+  } catch (e) {}
+
+  state.config.degB = 85;
+
+  function saveConfig() {
+    try {
+      localStorage.setItem("lego_rubik_cfg_v060", JSON.stringify(state.config));
+    } catch (e) {}
+  }
+
+  const $ = (id) => document.getElementById(id);
+
+  function logMsg(msg) {
+    const bleLog = $("bleLog");
+    if (!bleLog) return;
+    const line = document.createElement("div");
+    const ts = new Date().toLocaleTimeString("ru-RU", { hour12: false });
+    line.textContent = "[" + ts + "] " + msg;
+    bleLog.prepend(line);
+    if (bleLog.children.length > 70) bleLog.lastChild.remove();
+  }
+
+  function toHex(bytes) {
+    return Array.from(bytes).map((b) => b.toString(16).padStart(2, "0").toUpperCase()).join(" ");
+  }
+
+  function setScanStatusText(text, tone = "info") {
+    const el = $("scanSequenceStatus");
+    if (!el) return;
+    el.textContent = text;
+    el.classList.remove("text-sky-300", "text-emerald-400", "text-amber-400");
+    if (tone === "done") el.classList.add("text-emerald-400");
+    else if (tone === "warn") el.classList.add("text-amber-400");
+    else el.classList.add("text-sky-300");
+  }
+
+  function setScanBtnLocked(locked) {
+    const btn = $("btnScanPlayStep");
+    const lbl = $("btnScanPlayStepLabel");
+    if (btn) btn.disabled = !!locked;
+    if (lbl) lbl.textContent = locked ? "Переворот..." : "Плэй / Шаг";
+  }
+
+  window.toggleLayerTurnDirection = function () {
+    state.invertBottomLayer = !state.invertBottomLayer;
+    const btn = $("btnInvertLayerDir");
+    if (btn) {
+      btn.textContent = state.invertBottomLayer ? "Ось слоя: ИНВЕРСИЯ" : "Ось слоя: ВИД СВЕРХУ";
+    }
+    state.live3dNet = null;
+    state.live3dLabel = null;
+    updatePlannedStepsFromCube();
+    renderAllCubeViews();
+  };
+
+  window.togglePasteLayoutBox = function (forceShow) {
+    const box = $("pasteLayoutContainer");
+    if (!box) return;
+    const shouldShow = typeof forceShow === "boolean" ? forceShow : box.classList.contains("hidden");
+    box.classList.toggle("hidden", !shouldShow);
+    if (shouldShow) {
+      const ta = $("pasteLayoutInput");
+      if (ta) ta.focus();
+    }
+  };
+
+  window.loadLayoutFromText = function () {
+    const ta = $("pasteLayoutInput");
+    if (!ta) return;
+    const raw = (ta.value || "").trim();
+    if (!raw) {
+      setScanStatusText("Поле вставки пустое. Вставьте раскладку START_NET_V1 или JSON.", "warn");
+      return;
+    }
+
+    const validColors = new Set(["W", "Y", "R", "O", "B", "G", "X"]);
+    const parsed = {};
+
+    const jsonMatch = raw.match(/\{[\s\S]*\}/);
+    if (jsonMatch) {
+      try {
+        const obj = JSON.parse(jsonMatch[0]);
+        for (const f of ["U", "L", "F", "R", "B", "D"]) {
+          if (Array.isArray(obj[f]) && obj[f].length === 9) {
+            parsed[f] = obj[f].map((c) => String(c).toUpperCase());
+          } else if (typeof obj[f] === "string" && obj[f].length === 9) {
+            parsed[f] = obj[f].toUpperCase().split("");
+          }
+        }
+      } catch (e) {}
+    }
+
+    const lines = raw.split(/\r?\n/);
+    for (const line of lines) {
+      const m = line.trim().match(/^([ULFRBD])\s*:\s*([WYROBGX]{9})$/i);
+      if (m) {
+        parsed[m[1].toUpperCase()] = m[2].toUpperCase().split("");
+      }
+    }
+
+    const missing = ["U", "L", "F", "R", "B", "D"].filter(
+      (f) => !parsed[f] || parsed[f].length !== 9 || parsed[f].some((c) => !validColors.has(c))
+    );
+
+    if (missing.length > 0) {
+      setScanStatusText(`Ошибка формата: не найдены или неверны грани [${missing.join(", ")}].`, "warn");
+      logMsg(`Ошибка загрузки раскладки из текста: неверны грани [${missing.join(", ")}]`);
+      return;
+    }
+
+    state.cubeNet = {
+      U: parsed.U.slice(),
+      L: parsed.L.slice(),
+      F: parsed.F.slice(),
+      R: parsed.R.slice(),
+      B: parsed.B.slice(),
+      D: parsed.D.slice()
+    };
+    state.rawCapturedRgb = createFreshRawNet();
+    state.scannedFaces = { U: true, L: true, F: true, R: true, B: true, D: true };
+    state.scanIndex = 0;
+    state.activeFace = "U";
+    state.cellMap = createInitialCellMap();
+    state.live3dNet = null;
+    state.live3dLabel = null;
+
+    window.togglePasteLayoutBox(false);
+    renderAllCubeViews();
+    updatePlannedStepsFromCube();
+
+    const rep = getValidationReport(state.cubeNet);
+    setScanStatusText(
+      rep.valid
+        ? "Раскладка загружена в стартовом положении (U сверху, F спереди) и проверена!"
+        : "Раскладка загружена, но есть замечание: " + rep.reason,
+      rep.valid ? "done" : "warn"
+    );
+    logMsg("Раскладка загружена из текстового поля (" + rep.reason + ")");
+  };
+
+  window.copyLayoutToClipboard = async function () {
+    const net = state.cubeNet || createFreshNet();
+    const payload = [
+      "START_NET_V1:",
+      "U: " + net.U.join(""),
+      "L: " + net.L.join(""),
+      "F: " + net.F.join(""),
+      "R: " + net.R.join(""),
+      "B: " + net.B.join(""),
+      "D: " + net.D.join(""),
+      JSON.stringify({ U: net.U, L: net.L, F: net.F, R: net.R, B: net.B, D: net.D })
+    ].join("\n");
+
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(payload);
+      } else {
+        const ta = document.createElement("textarea");
+        ta.value = payload;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+      }
+      setScanStatusText("Раскладка скопирована в буфер обмена. Можно вставить в чат или в поле «Вставить».", "done");
+      logMsg("Раскладка скопирована в буфер обмена");
+    } catch (err) {
+      setScanStatusText("Не удалось скопировать автоматически: " + (err && err.message ? err.message : err), "warn");
+    }
+  };
+
+  // --- 3D-ВИЗУАЛИЗАЦИЯ КУБИКА ---
+  window.setCube3dView = function (rx, ry) {
+    state.view3d.rotX = rx;
+    state.view3d.rotY = ry;
+    const obj = $("cube3dObject");
+    if (obj) obj.style.transform = `rotateX(${rx}deg) rotateY(${ry}deg)`;
+  };
+
+  function initCube3dDrag() {
+    const stage = $("cube3dStage");
+    if (!stage) return;
+
+    const onDown = (x, y) => {
+      state.view3d.dragging = true;
+      state.view3d.lastX = x;
+      state.view3d.lastY = y;
+    };
+    const onMove = (x, y) => {
+      if (!state.view3d.dragging) return;
+      const dx = x - state.view3d.lastX;
+      const dy = y - state.view3d.lastY;
+      state.view3d.lastX = x;
+      state.view3d.lastY = y;
+      state.view3d.rotY += dx * 0.65;
+      state.view3d.rotX = Math.max(-85, Math.min(85, state.view3d.rotX - dy * 0.65));
+      window.setCube3dView(state.view3d.rotX, state.view3d.rotY);
+    };
+    const onUp = () => {
+      state.view3d.dragging = false;
+    };
+
+    stage.addEventListener("pointerdown", (e) => {
+      stage.setPointerCapture(e.pointerId);
+      onDown(e.clientX, e.clientY);
+    });
+    stage.addEventListener("pointermove", (e) => onMove(e.clientX, e.clientY));
+    stage.addEventListener("pointerup", onUp);
+    stage.addEventListener("pointercancel", onUp);
+  }
+
+  function renderCube3d(displayNet, rotInfoText) {
+    const summary = $("cube3dRotSummary");
+    if (summary && rotInfoText) summary.textContent = rotInfoText;
+
+    for (const f of ["U", "D", "F", "B", "R", "L"]) {
+      const faceEl = $("c3dFace_" + f);
+      if (!faceEl) continue;
+      const arr = displayNet[f] || Array(9).fill("X");
+      faceEl.innerHTML = "";
+      arr.forEach((c, idx) => {
+        const cell = document.createElement("div");
+        cell.className = "cube3d-sticker";
+        cell.style.backgroundColor = (COLORS[c] || COLORS.X).hex;
+        if (idx === 4) cell.textContent = f;
+        faceEl.appendChild(cell);
+      });
+    }
+  }
+
+  function rgbToHsv(r, g, b) {
+    const rn = r / 255, gn = g / 255, bn = b / 255;
+    const max = Math.max(rn, gn, bn), min = Math.min(rn, gn, bn), d = max - min;
+    let h = 0;
+    const s = max === 0 ? 0 : d / max, v = max;
+    if (d !== 0) {
+      if (max === rn) h = ((gn - bn) / d + (gn < bn ? 6 : 0)) * 60;
+      else if (max === gn) h = ((bn - rn) / d + 2) * 60;
+      else h = ((rn - gn) / d + 4) * 60;
+    }
+    return { h, s, v };
+  }
+
+  function classifyRgbHsv(r, g, b) {
+    const { h, s, v } = rgbToHsv(r, g, b);
+    if (s < 0.28 && v > 0.35) return "W";
+    if (h >= 340 || h < 12) return "R";
+    if (h >= 12 && h < 38) return "O";
+    if (h >= 38 && h < 75) return "Y";
+    if (h >= 75 && h < 175) return "G";
+    if (h >= 175 && h < 275) return "B";
+    return "R";
+  }
+
+  function updatePlayPauseUI() {
+    const btn = $("btnPlayPause");
+    const icon = $("playPauseIcon");
+    const txt = $("playPauseText");
+    if (!btn || !icon || !txt) return;
+
+    btn.classList.remove("bg-sky-600", "hover:bg-sky-500", "bg-amber-600", "hover:bg-amber-500", "bg-emerald-600", "hover:bg-emerald-500");
+
+    if (state.autoSolving && !state.isPaused) {
+      btn.classList.add("bg-amber-600", "hover:bg-amber-500");
+      icon.textContent = "⏸";
+      txt.textContent = "ПАУЗА";
+    } else if (state.autoSolving && state.isPaused) {
+      btn.classList.add("bg-emerald-600", "hover:bg-emerald-500");
+      icon.textContent = "▶";
+      txt.textContent = "ПРОДОЛЖИТЬ";
+    } else {
+      btn.classList.add("bg-sky-600", "hover:bg-sky-500");
+      icon.textContent = "⏯";
+      txt.textContent = "ПЛЕЙ / ПАУЗА";
+    }
+  }
+
+  window.togglePlayPauseSolve = function () {
+    if (!state.autoSolving) {
+      window.runAutoSolvePipeline();
+      return;
+    }
+    state.isPaused = !state.isPaused;
+    updatePlayPauseUI();
+    const stage = $("autoStageText");
+    if (state.isPaused) {
+      if (stage) stage.textContent = "Пауза (выполненные шаги сохранены)";
+      logMsg("Сборка поставлена на ПАУЗУ");
+    } else {
+      if (stage) stage.textContent = "Возобновление сборки...";
+      logMsg("Сборка ВОЗОБНОВЛЕНА");
+    }
+  };
+
+  async function waitWhilePaused() {
+    while (state.isPaused && !state.emergencyStop) {
+      await sleep(120);
+    }
+  }
+
+  function handleLwpNotification(event) {
+    const dv = event.target.value;
+    if (!dv || dv.byteLength < 4) return;
+    const msgType = dv.getUint8(2);
+    if (msgType === 0x45 && dv.getUint8(3) === PORTS.B && dv.byteLength >= 8) {
+      state.clawAngleB = dv.getInt32(4, true);
+      state.clawAngleUpdatedTs = performance.now();
+    }
+  }
+
+  function setBtStatus(status) {
+    state.btStatus = status;
+    const btnBluetooth = $("btnBluetooth");
+    const hubStatusText = $("hubStatusText");
+    if (!btnBluetooth || !hubStatusText) return;
+
+    btnBluetooth.classList.remove("bg-orange-500", "hover:bg-orange-400", "bg-emerald-600", "hover:bg-emerald-500", "bt-connecting");
+
+    if (status === "disconnected") {
+      btnBluetooth.classList.add("bg-orange-500", "hover:bg-orange-400");
+      hubStatusText.textContent = "Нет соединения с хабом";
+      hubStatusText.className = "text-xs text-amber-400 font-medium truncate mt-0.5";
+      window.stopCamera();
+    } else if (status === "connecting") {
+      btnBluetooth.classList.add("bt-connecting");
+      hubStatusText.textContent = "Поиск LEGO Move Hub...";
+      hubStatusText.className = "text-xs text-sky-400 font-medium truncate mt-0.5";
+    } else if (status === "connected") {
+      btnBluetooth.classList.add("bg-emerald-600", "hover:bg-emerald-500");
+      hubStatusText.textContent = state.demoMode ? "Подключено (Демо-режим)" : "Move Hub подключен";
+      hubStatusText.className = "text-xs text-emerald-400 font-medium truncate mt-0.5";
+      window.startCamera();
+    }
+  }
+
+  async function setMotorPower(portId, power) {
+    const clamped = Math.max(-100, Math.min(100, Math.round(power)));
+    const pByte = clamped < 0 ? 256 + clamped : clamped;
+    await sendLwpPacket([0x08, 0x00, 0x81, portId, 0x11, 0x51, 0x00, pByte]);
+  }
+
+  async function driveClawUntilStall(power, maxMs = 2200) {
+    if (state.demoMode) {
+      await sleep(450);
+      return power > 0 ? 85 : 0;
+    }
+    const beforeTs = state.clawAngleUpdatedTs;
+    await setMotorPower(PORTS.B, power);
+
+    await sleep(550);
+    if (state.emergencyStop) {
+      await setMotorPower(PORTS.B, 0);
+      return state.clawAngleB;
+    }
+
+    if (state.clawAngleUpdatedTs === beforeTs) {
+      await sleep(950);
+      await setMotorPower(PORTS.B, 0);
+      return state.clawAngleB;
+    }
+
+    const startTs = performance.now();
+    let prevAngle = state.clawAngleB;
+    let stallTs = null;
+
+    while (!state.emergencyStop && (performance.now() - startTs) < maxMs) {
+      await sleep(80);
+      const cur = state.clawAngleB;
+      if (Math.abs(cur - prevAngle) <= 2) {
+        if (stallTs === null) stallTs = performance.now();
+        if ((performance.now() - stallTs) >= 260) {
+          await setMotorPower(PORTS.B, 0);
+          return cur;
+        }
+      } else {
+        prevAngle = cur;
+        stallTs = null;
+      }
+    }
+    await setMotorPower(PORTS.B, 0);
+    return state.clawAngleB;
+  }
+
+  window.calibrateClawByResistance = async function () {
+    if (state.btStatus !== "connected" || state.emergencyStop) return;
+    const hubStatusText = $("hubStatusText");
+    const clawCalibInfo = $("clawCalibInfo");
+    logMsg("Клешня (Порт B): запуск калибровки (открытие → закрытие → открытие на 85°)...");
+    if (hubStatusText) hubStatusText.textContent = "Калибровка клешни...";
+    if (clawCalibInfo) clawCalibInfo.textContent = "1/3 Открытие в упор...";
+
+    try {
+      if (!state.demoMode && state.characteristic) {
+        await sendLwpPacket([0x0a, 0x00, 0x41, PORTS.B, 0x02, 0x01, 0x00, 0x00, 0x00, 0x01]);
+        await sleep(200);
+      }
+
+      const dirSign = state.config.invB ? -1 : 1;
+      const calPower = 38;
+
+      const openPos = await driveClawUntilStall(-dirSign * calPower, 2200);
+      if (state.emergencyStop) return;
+      await sleep(250);
+
+      if (clawCalibInfo) clawCalibInfo.textContent = "2/3 Закрытие в упор...";
+      const closedPos = await driveClawUntilStall(dirSign * calPower, 2200);
+      if (state.emergencyStop) return;
+      await sleep(250);
+
+      const targetOpenDeg = 85;
+      state.clawCalib = { openPos, closedPos, calibrated: true };
+      state.config.degB = targetOpenDeg;
+      saveConfig();
+      syncSettingsUI();
+
+      if (clawCalibInfo) clawCalibInfo.textContent = `3/3 Открытие на ${targetOpenDeg}°...`;
+      await rotateMotorDegrees(PORTS.B, -targetOpenDeg, state.config.spdB, state.config.invB);
+
+      const infoStr = `Упоры: ${openPos}° ↔ ${closedPos}° | Старт: открыто на ${targetOpenDeg}°`;
+      if (clawCalibInfo) clawCalibInfo.textContent = infoStr;
+      if (hubStatusText) {
+        hubStatusText.textContent = state.demoMode
+          ? `Демо: клешня открыта на ${targetOpenDeg}°`
+          : `Move Hub готов (клешня ${targetOpenDeg}°)`;
+      }
+      logMsg("Клешня откалибрована: " + infoStr);
+    } catch (err) {
+      logMsg("Ошибка калибровки клешни: " + (err && err.message ? err.message : err));
+      if (clawCalibInfo) clawCalibInfo.textContent = "Ошибка калибровки";
+    }
+  };
+
+  window.openSettingsModal = function () {
+    const modal = $("settingsModal");
+    if (modal) {
+      modal.classList.remove("hidden");
+      modal.classList.add("flex");
+    }
+  };
+
+  window.closeSettingsModal = function () {
+    const modal = $("settingsModal");
+    if (modal) {
+      modal.classList.add("hidden");
+      modal.classList.remove("flex");
+    }
+  };
+
+  window.toggleDemoMode = function () {
+    state.demoMode = !state.demoMode;
+    const btn = $("btnDemoToggle");
+    if (btn) {
+      btn.textContent = state.demoMode ? "Демо: ВКЛ" : "Демо: ВЫКЛ";
+      btn.classList.toggle("text-emerald-400", state.demoMode);
+    }
+    logMsg("Демо-режим: " + (state.demoMode ? "ВКЛЮЧЕН" : "ВЫКЛЮЧЕН"));
+  };
+
+  window.handleBtClick = async function () {
+    if (state.btStatus === "connected") {
+      if (state.device && state.device.gatt && state.device.gatt.connected) {
+        state.device.gatt.disconnect();
+      }
+      state.characteristic = null;
+      setBtStatus("disconnected");
+      logMsg("BT отключен пользователем");
+      return;
+    }
+
+    state.emergencyStop = false;
+
+    if (state.demoMode) {
+      setBtStatus("connecting");
+      logMsg("Демо: имитация поиска хаба...");
+      setTimeout(async () => {
+        setBtStatus("connected");
+        logMsg("Демо: виртуальный Move Hub подключен");
+        await window.calibrateClawByResistance();
+      }, 500);
+      return;
+    }
+
+    if (!navigator.bluetooth) {
+      setBtStatus("connecting");
+      setTimeout(() => {
+        setBtStatus("disconnected");
+        alert("Web Bluetooth недоступен в этом окне/браузере. Откройте сайт по HTTPS в Chrome/Edge или включите «Демо: ВКЛ».");
+      }, 400);
+      logMsg("Ошибка: navigator.bluetooth недоступен");
+      return;
+    }
+
+    try {
+      setBtStatus("connecting");
+      logMsg("Запрос устройства BLE (LWP 3.0)...");
+      const device = await navigator.bluetooth.requestDevice({
+        filters: [{ services: [LWP_SERVICE_UUID] }]
+      });
+
+      state.device = device;
+      device.addEventListener("gattserverdisconnected", () => {
+        state.characteristic = null;
+        setBtStatus("disconnected");
+        logMsg("Потеряно соединение с хабом!");
+      });
+
+      const server = await device.gatt.connect();
+      const service = await server.getPrimaryService(LWP_SERVICE_UUID);
+      const char = await service.getCharacteristic(LWP_CHAR_UUID);
+      state.characteristic = char;
+
+      try {
+        await char.startNotifications();
+        char.addEventListener("characteristicvaluechanged", handleLwpNotification);
+      } catch (notifErr) {
+        logMsg("Предупреждение уведомлений BLE: " + notifErr.message);
+      }
+
+      setBtStatus("connected");
+      logMsg("Подключено к " + (device.name || "LEGO Move Hub"));
+      await window.calibrateClawByResistance();
+    } catch (err) {
+      setBtStatus("disconnected");
+      logMsg("BT отмена/ошибка: " + (err && err.message ? err.message : err));
+    }
+  };
+
+  function sendLwpPacket(bytes) {
+    const packet = new Uint8Array(bytes);
+    logMsg("TX -> " + toHex(packet));
+    if (state.demoMode || !state.characteristic) return Promise.resolve();
+
+    state.bleWriteChain = state.bleWriteChain
+      .then(async () => {
+        if (!state.characteristic) return;
+        await state.characteristic.writeValue(packet);
+      })
+      .catch((e) => {
+        logMsg("Ошибка TX: " + e.message);
+      });
+    return state.bleWriteChain;
+  }
+
+  function sleep(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  async function rotateMotorDegrees(portId, degrees, speed, invert) {
+    if (state.emergencyStop) return;
+    const signedDeg = Math.round(invert ? -degrees : degrees);
+    if (signedDeg === 0) return;
+
+    const absDeg = Math.abs(signedDeg);
+    const dirSpeed = signedDeg >= 0 ? Math.abs(speed) : -Math.abs(speed);
+    const speedByte = dirSpeed < 0 ? 256 + dirSpeed : dirSpeed;
+
+    const d0 = absDeg & 0xff;
+    const d1 = (absDeg >> 8) & 0xff;
+    const d2 = (absDeg >> 16) & 0xff;
+    const d3 = (absDeg >> 24) & 0xff;
+
+    const cmd = [0x0e, 0x00, 0x81, portId, 0x11, 0x0b, d0, d1, d2, d3, speedByte, 0x64, 0x7f, 0x00];
+    await sendLwpPacket(cmd);
+    const estMs = Math.min(2500, Math.max(300, Math.round((absDeg / Math.max(20, Math.abs(speed))) * 250)));
+    await sleep(estMs);
+  }
+
+  window.emergencyStopAll = async function () {
+    state.emergencyStop = true;
+    state.autoSolving = false;
+    state.steppingSingle = false;
+    state.scanningStepBusy = false;
+    state.isPaused = false;
+    setScanBtnLocked(false);
+    updatePlayPauseUI();
+    logMsg("!!! STOP: ОСТАНОВКА ВСЕХ ДЕЙСТВИЙ НА ХАБЕ !!!");
+
+    const allPorts = [PORTS.A, PORTS.B, PORTS.C, PORTS.D, 0x39, 0x3a];
+    for (const p of allPorts) {
+      await sendLwpPacket([0x08, 0x00, 0x81, p, 0x00, 0x51, 0x00, 0x00]);
+    }
+    const stage = $("autoStageText");
+    if (stage) stage.textContent = "Остановлено кнопкой STOP";
+  };
+
+  window.pushTrolleyA = () => rotateMotorDegrees(PORTS.A, state.config.degA, state.config.spdA, state.config.invA);
+  window.retractTrolleyA = () => rotateMotorDegrees(PORTS.A, -state.config.degA, state.config.spdA, state.config.invA);
+  window.flipCubeCycle = async () => {
+    state.emergencyStop = false;
+    await window.pushTrolleyA();
+    await sleep(150);
+    await window.retractTrolleyA();
+  };
+
+  window.clampClawB = () => rotateMotorDegrees(PORTS.B, state.config.degB, state.config.spdB, state.config.invB);
+  window.releaseClawB = () => rotateMotorDegrees(PORTS.B, -state.config.degB, state.config.spdB, state.config.invB);
+
+  window.rotatePlatformC = async (quarterTurns) => {
+    state.emergencyStop = false;
+    const baseDeg = quarterTurns * state.config.calib90C * state.config.gearC;
+    const backlash = quarterTurns >= 0 ? state.config.backlashC : -state.config.backlashC;
+    await rotateMotorDegrees(PORTS.C, baseDeg + backlash, state.config.spdC, state.config.invC);
+    if (state.config.backlashC > 0) {
+      await rotateMotorDegrees(PORTS.C, -backlash, Math.max(25, state.config.spdC - 15), state.config.invC);
+    }
+  };
+
+  // Возвращает кубик из положения после сканирования D обратно в стартовое положение:
+  // Толкнуть-вернуть ×2 -> Поворот вправо +90°
+  async function returnCubeToStartPoseAfterScan() {
+    if (state.emergencyStop) return;
+    await window.flipCubeCycle();
+    if (state.emergencyStop) return;
+    await sleep(140);
+    await window.flipCubeCycle();
+    if (state.emergencyStop) return;
+    await sleep(140);
+    await window.rotatePlatformC(1);
+  }
+
+  window.startCamera = async function () {
+    if (state.mediaStream) return;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: "environment" }, width: { ideal: 640 }, height: { ideal: 640 } },
+        audio: false
+      });
+      state.mediaStream = stream;
+      const video = $("cameraVideo");
+      if (video) video.srcObject = stream;
+      const ph = $("cameraPlaceholder");
+      if (ph) ph.classList.add("hidden");
+
+      const chk = $("chkAutoFlash");
+      if (chk && chk.checked && !state.torchOn) {
+        await window.toggleTorch(true);
+      }
+      startLivePreviewLoop();
+      logMsg("Камера активирована");
+    } catch (e) {
+      logMsg("Камера недоступна: " + e.message);
+    }
+  };
+
+  window.stopCamera = function () {
+    if (state.liveTimer) {
+      clearInterval(state.liveTimer);
+      state.liveTimer = null;
+    }
+    if (state.mediaStream) {
+      state.mediaStream.getTracks().forEach((t) => t.stop());
+      state.mediaStream = null;
+    }
+    state.torchOn = false;
+    const btnFlash = $("btnFlash");
+    if (btnFlash) btnFlash.textContent = "Вспышка: ВЫКЛ";
+    const ph = $("cameraPlaceholder");
+    if (ph) ph.classList.remove("hidden");
+  };
+
+  window.toggleTorch = async function (forceState) {
+    if (!state.mediaStream) return;
+    const track = state.mediaStream.getVideoTracks()[0];
+    if (!track || !track.getCapabilities) return;
+    const caps = track.getCapabilities();
+    if (!caps.torch) return;
+    const next = typeof forceState === "boolean" ? forceState : !state.torchOn;
+    try {
+      await track.applyConstraints({ advanced: [{ torch: next }] });
+      state.torchOn = next;
+      const btnFlash = $("btnFlash");
+      if (btnFlash) btnFlash.textContent = "Вспышка: " + (next ? "ВКЛ" : "ВЫКЛ");
+    } catch (e) {}
+  };
+
+  function captureFreshFrameGrid() {
+    const video = $("cameraVideo");
+    const canvas = $("captureCanvas");
+    if (!video || !canvas || !state.mediaStream || video.readyState < 2 || video.videoWidth === 0) {
+      return null;
+    }
+    const size = 180;
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    ctx.drawImage(video, 0, 0, size, size);
+
+    const detected = [];
+    const rawList = [];
+    for (let row = 0; row < 3; row++) {
+      for (let col = 0; col < 3; col++) {
+        const cx = Math.round(((col + 0.5) / 3) * size);
+        const cy = Math.round(((row + 0.5) / 3) * size);
+        const data = ctx.getImageData(cx - 5, cy - 5, 10, 10).data;
+        let r = 0, g = 0, b = 0, n = 0;
+        for (let i = 0; i < data.length; i += 4) {
+          r += data[i]; g += data[i + 1]; b += data[i + 2]; n++;
+        }
+        const avgR = r / n, avgG = g / n, avgB = b / n;
+        const code = classifyRgbHsv(avgR, avgG, avgB);
+        detected.push(code);
+        rawList.push([avgR, avgG, avgB]);
+        const dot = $("liveDot" + (row * 3 + col));
+        if (dot) dot.style.backgroundColor = COLORS[code].hex;
+      }
+    }
+    state.liveColors = detected.slice();
+    state.liveRawRgb = rawList.map((c) => c.slice());
+    return { colors: detected.slice(), rawRgb: rawList.map((c) => c.slice()) };
+  }
+
+  function startLivePreviewLoop() {
+    if (state.liveTimer) clearInterval(state.liveTimer);
+    state.liveTimer = setInterval(() => {
+      captureFreshFrameGrid();
+    }, 250);
+  }
+
+  // ============================================================================
+  // МОДЕЛЬ КУБИКА И ДВУХФАЗНЫЙ РЕШАТЕЛЬ КОЦЕМБЫ
+  // ============================================================================
+
+  function cloneNet(net) {
+    const out = {};
+    for (const f of ["U", "R", "F", "D", "L", "B"]) out[f] = net[f].slice();
+    return out;
+  }
+
+  function rotFaceCW(arr) {
+    return [arr[6], arr[3], arr[0], arr[7], arr[4], arr[1], arr[8], arr[5], arr[2]];
+  }
+
+  function applyBasicMove(net, move) {
+    const c = cloneNet(net);
+    if (move === "U") {
+      c.U = rotFaceCW(net.U);
+      [c.F[0], c.F[1], c.F[2]] = [net.R[0], net.R[1], net.R[2]];
+      [c.L[0], c.L[1], c.L[2]] = [net.F[0], net.F[1], net.F[2]];
+      [c.B[0], c.B[1], c.B[2]] = [net.L[0], net.L[1], net.L[2]];
+      [c.R[0], c.R[1], c.R[2]] = [net.B[0], net.B[1], net.B[2]];
+    } else if (move === "D") {
+      c.D = rotFaceCW(net.D);
+      [c.F[6], c.F[7], c.F[8]] = [net.L[6], net.L[7], net.L[8]];
+      [c.R[6], c.R[7], c.R[8]] = [net.F[6], net.F[7], net.F[8]];
+      [c.B[6], c.B[7], c.B[8]] = [net.R[6], net.R[7], net.R[8]];
+      [c.L[6], c.L[7], c.L[8]] = [net.B[6], net.B[7], net.B[8]];
+    } else if (move === "F") {
+      c.F = rotFaceCW(net.F);
+      [c.U[6], c.U[7], c.U[8]] = [net.L[8], net.L[5], net.L[2]];
+      [c.R[0], c.R[3], c.R[6]] = [net.U[6], net.U[7], net.U[8]];
+      [c.D[0], c.D[1], c.D[2]] = [net.R[6], net.R[3], net.R[0]];
+      [c.L[2], c.L[5], c.L[8]] = [net.D[0], net.D[1], net.D[2]];
+    } else if (move === "B") {
+      c.B = rotFaceCW(net.B);
+      [c.U[0], c.U[1], c.U[2]] = [net.R[2], net.R[5], net.R[8]];
+      [c.L[0], c.L[3], c.L[6]] = [net.U[2], net.U[1], net.U[0]];
+      [c.D[6], c.D[7], c.D[8]] = [net.L[0], net.L[3], net.L[6]];
+      [c.R[2], c.R[5], c.R[8]] = [net.D[8], net.D[7], net.D[6]];
+    } else if (move === "R") {
+      c.R = rotFaceCW(net.R);
+      [c.U[2], c.U[5], c.U[8]] = [net.F[2], net.F[5], net.F[8]];
+      [c.B[6], c.B[3], c.B[0]] = [net.U[2], net.U[5], net.U[8]];
+      [c.D[2], c.D[5], c.D[8]] = [net.B[6], net.B[3], net.B[0]];
+      [c.F[2], c.F[5], c.F[8]] = [net.D[2], net.D[5], net.D[8]];
+    } else if (move === "L") {
+      c.L = rotFaceCW(net.L);
+      [c.U[0], c.U[3], c.U[6]] = [net.B[8], net.B[5], net.B[2]];
+      [c.F[0], c.F[3], c.F[6]] = [net.U[0], net.U[3], net.U[6]];
+      [c.D[0], c.D[3], c.D[6]] = [net.F[0], net.F[3], net.F[6]];
+      [c.B[8], c.B[5], c.B[2]] = [net.D[0], net.D[3], net.D[6]];
+    }
+    return c;
+  }
+
+  function isSolved(net) {
+    return ["U", "R", "F", "D", "L", "B"].every(f => net[f].every(c => c === net[f][4]));
+  }
+
+  const CORNER_FACELETS = [
+    [["U", 8], ["R", 0], ["F", 2]],
+    [["U", 6], ["F", 0], ["L", 2]],
+    [["U", 0], ["L", 0], ["B", 2]],
+    [["U", 2], ["B", 0], ["R", 2]],
+    [["D", 2], ["F", 8], ["R", 6]],
+    [["D", 0], ["L", 8], ["F", 6]],
+    [["D", 6], ["B", 8], ["L", 6]],
+    [["D", 8], ["R", 8], ["B", 6]]
+  ];
+  const EDGE_FACELETS = [
+    [["U", 5], ["R", 1]],
+    [["U", 7], ["F", 1]],
+    [["U", 3], ["L", 1]],
+    [["U", 1], ["B", 1]],
+    [["D", 5], ["R", 7]],
+    [["D", 1], ["F", 7]],
+    [["D", 3], ["L", 7]],
+    [["D", 7], ["B", 7]],
+    [["F", 5], ["R", 3]],
+    [["F", 3], ["L", 5]],
+    [["B", 5], ["L", 3]],
+    [["B", 3], ["R", 5]]
+  ];
+  const EDGE_NAMES = ["UR", "UF", "UL", "UB", "DR", "DF", "DL", "DB", "FR", "FL", "BL", "BR"];
+
+  function parseCanonicalNetToCubie(net) {
+    const colToFace = {};
+    for (const f of ["U", "R", "F", "D", "L", "B"]) colToFace[net[f][4]] = f;
+    const cornerCols = CORNER_FACELETS.map(cf => cf.map(([f]) => f));
+    const edgeCols = EDGE_FACELETS.map(ef => ef.map(([f]) => f));
+
+    const cp = Array(8).fill(-1);
+    const co = Array(8).fill(0);
+
+    for (let i = 0; i < 8; i++) {
+      const triplet = CORNER_FACELETS[i];
+      const cols = triplet.map(([f, idx]) => colToFace[net[f][idx]]);
+      const rawCols = triplet.map(([f, idx]) => net[f][idx]);
+      const ori = cols.findIndex(c => c === "U" || c === "D");
+      if (ori === -1) return { error: `Угол ${triplet.map(([f]) => f).join("-")}: нет цвета верха/низа (${rawCols.join("-")})` };
+      const c1 = cols[(ori + 1) % 3];
+      const c2 = cols[(ori + 2) % 3];
+      const uOrD = cols[ori];
+      const found = cornerCols.findIndex(cc => cc[0] === uOrD && cc[1] === c1 && cc[2] === c2);
+      if (found === -1) return { error: `Невозможный угол (${rawCols.join("-")}) в позиции ${triplet.map(([f]) => f).join("-")}` };
+      cp[i] = found;
+      co[i] = ori;
+    }
+
+    const ep = Array(12).fill(-1);
+    const eo = Array(12).fill(0);
+    const seenEdges = new Map();
+
+    for (let i = 0; i < 12; i++) {
+      const pair = EDGE_FACELETS[i];
+      const cols = pair.map(([f, idx]) => colToFace[net[f][idx]]);
+      const rawCols = pair.map(([f, idx]) => net[f][idx]);
+      let found = -1, ori = 0;
+      for (let j = 0; j < 12; j++) {
+        if (edgeCols[j][0] === cols[0] && edgeCols[j][1] === cols[1]) { found = j; ori = 0; break; }
+        if (edgeCols[j][0] === cols[1] && edgeCols[j][1] === cols[0]) { found = j; ori = 1; break; }
+      }
+      if (found === -1) return { error: `Невозможное ребро (${rawCols.join("-")}) в слоте ${EDGE_NAMES[i]}` };
+      if (seenEdges.has(found)) {
+        const prevSlot = EDGE_NAMES[seenEdges.get(found)];
+        return { error: `Дублируется ребро (${rawCols.join("-")}): в слотах ${prevSlot} и ${EDGE_NAMES[i]}` };
+      }
+      seenEdges.set(found, i);
+      ep[i] = found;
+      eo[i] = ori;
+    }
+
+    if (new Set(cp).size !== 8) return { error: "Дублируется один из углов" };
+    if (co.reduce((a, b) => a + b, 0) % 3 !== 0) return { error: "Ошибка поворота угла (corner twist)" };
+    if (eo.reduce((a, b) => a + b, 0) % 2 !== 0) return { error: "Ошибка переворота ребра (edge flip)" };
+
+    let cInv = 0, eInv = 0;
+    for (let i = 0; i < 8; i++) for (let j = i + 1; j < 8; j++) if (cp[i] > cp[j]) cInv++;
+    for (let i = 0; i < 12; i++) for (let j = i + 1; j < 12; j++) if (ep[i] > ep[j]) eInv++;
+    if ((cInv % 2) !== (eInv % 2)) return { error: "Ошибка четности — два элемента поменяны местами" };
+
+    return { cp, co, ep, eo };
+  }
+
+  function resolveCanonicalNetAndCubie(origamiNet) {
+    const net3d = buildCorrect3dNet(origamiNet);
+    const primaryRes = parseCanonicalNetToCubie(net3d);
+    if (!primaryRes.error) return { canonNet: net3d, cubie: primaryRes, autoHealed: false };
+
+    const rotFaces = ["D", "B", "R", "L", "F", "U"];
+    for (const f of rotFaces) {
+      for (let r = 1; r <= 3; r++) {
+        const cand = cloneNet(net3d);
+        cand[f] = rotateGridCW(cand[f], r);
+        const res = parseCanonicalNetToCubie(cand);
+        if (!res.error) return { canonNet: cand, cubie: res, autoHealed: true };
+      }
+    }
+    return { error: primaryRes.error };
+  }
+
+  function getValidationReport(net) {
+    const counts = { W: 0, Y: 0, R: 0, O: 0, B: 0, G: 0 };
+    let total = 0;
+    for (const f of ["U", "R", "F", "D", "L", "B"]) {
+      for (const c of net[f]) {
+        if (counts[c] === undefined) return { valid: false, reason: `Не заполнена грань [${f}]` };
+        counts[c]++;
+        total++;
+      }
+    }
+    const bad = COLOR_CYCLE.filter(k => counts[k] !== 9).map(k => `${k}:${counts[k]}`);
+    if (bad.length) return { valid: false, reason: `Неверное число цветов (${bad.join(", ")})` };
+    if (total !== 54) return { valid: false, reason: `Заполнено ${total}/54` };
+
+    const resolved = resolveCanonicalNetAndCubie(net);
+    if (resolved.error) return { valid: false, reason: resolved.error };
+    return { valid: true, reason: "OK (54/54, кубик решаем)" };
+  }
+
+  const KOCIEMBA = (() => {
+    const MOVES_18 = ["U", "U2", "U'", "R", "R2", "R'", "F", "F2", "F'", "D", "D2", "D'", "L", "L2", "L'", "B", "B2", "B'"];
+    const PHASE2_MOVES = [0, 1, 2, 4, 7, 9, 10, 11, 13, 16];
+    const BASE_CP = [[3,0,1,2,4,5,6,7],[4,1,2,0,7,5,6,3],[1,5,2,3,0,4,6,7],[0,1,2,3,5,6,7,4],[0,2,6,3,4,1,5,7],[0,1,3,7,4,5,2,6]];
+    const BASE_CO = [[0,0,0,0,0,0,0,0],[2,0,0,1,1,0,0,2],[1,2,0,0,2,1,0,0],[0,0,0,0,0,0,0,0],[0,1,2,0,0,2,1,0],[0,0,1,2,0,0,2,1]];
+    const BASE_EP = [[3,0,1,2,4,5,6,7,8,9,10,11],[8,1,2,3,11,5,6,7,4,9,10,0],[0,9,2,3,4,8,6,7,1,5,10,11],[0,1,2,3,5,6,7,4,8,9,10,11],[0,1,10,3,4,5,9,7,8,2,6,11],[0,1,2,11,4,5,6,10,8,9,3,7]];
+    const BASE_EO = [[0,0,0,0,0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0,0,0,0,0],[0,1,0,0,0,1,0,0,1,1,0,0],[0,0,0,0,0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0,0,0,0,0],[0,0,0,1,0,0,0,1,0,0,1,1]];
+
+    function mulCubie(a, b) {
+      const cp = Array(8), co = Array(8), ep = Array(12), eo = Array(12);
+      for (let i = 0; i < 8; i++) { cp[i] = a.cp[b.cp[i]]; co[i] = (a.co[b.cp[i]] + b.co[i]) % 3; }
+      for (let i = 0; i < 12; i++) { ep[i] = a.ep[b.ep[i]]; eo[i] = (a.eo[b.ep[i]] + b.eo[i]) % 2; }
+      return { cp, co, ep, eo };
+    }
+
+    const MOVE_CUBIES = [];
+    for (let f = 0; f < 6; f++) {
+      const m1 = { cp: BASE_CP[f], co: BASE_CO[f], ep: BASE_EP[f], eo: BASE_EO[f] };
+      const m2 = mulCubie(m1, m1);
+      const m3 = mulCubie(m2, m1);
+      MOVE_CUBIES.push(m1, m2, m3);
+    }
+
+    function getTwist(c) { let r = 0; for (let i = 0; i < 7; i++) r = r * 3 + c.co[i]; return r; }
+    function setTwist(t) { const co = Array(8).fill(0); let s = 0; for (let i = 6; i >= 0; i--) { co[i] = t % 3; s += co[i]; t = Math.floor(t / 3); } co[7] = (3 - (s % 3)) % 3; return { cp: [0,1,2,3,4,5,6,7], co, ep: [0,1,2,3,4,5,6,7,8,9,10,11], eo: Array(12).fill(0) }; }
+    function getFlip(c) { let r = 0; for (let i = 0; i < 11; i++) r = r * 2 + c.eo[i]; return r; }
+    function setFlip(fl) { const eo = Array(12).fill(0); let s = 0; for (let i = 10; i >= 0; i--) { eo[i] = fl & 1; s += eo[i]; fl >>= 1; } eo[11] = s & 1; return { cp: [0,1,2,3,4,5,6,7], co: Array(8).fill(0), ep: [0,1,2,3,4,5,6,7,8,9,10,11], eo }; }
+    function nCk(n, k) { if (n < k) return 0; if (k > n / 2) k = n - k; let r = 1; for (let i = 1; i <= k; i++) r = (r * (n - i + 1)) / i; return Math.round(r); }
+    function getSlice(c) { let r = 0, k = 0; for (let i = 11; i >= 0; i--) if (c.ep[i] >= 8) { r += nCk(11 - i, k + 1); k++; } return r; }
+    function setSlice(sl) { const ep = Array(12).fill(-1); let k = 4, e = 8; for (let i = 0; i < 12; i++) { const c = nCk(11 - i, k); if (sl >= c) { sl -= c; ep[i] = e++; k--; } } let u = 0; for (let i = 0; i < 12; i++) if (ep[i] === -1) ep[i] = u++; return { cp: [0,1,2,3,4,5,6,7], co: Array(8).fill(0), ep, eo: Array(12).fill(0) }; }
+    function permToCoord(p) { let r = 0; for (let i = 0; i < p.length - 1; i++) { let c = 0; for (let j = i + 1; j < p.length; j++) if (p[j] < p[i]) c++; r = r * (p.length - i) + c; } return r; }
+    function coordToPerm(coord, len) { const r = Array(len), el = Array.from({ length: len }, (_, i) => i), f = [1]; for (let i = 1; i <= len; i++) f[i] = f[i - 1] * i; for (let i = 0; i < len; i++) { const idx = Math.floor(coord / f[len - 1 - i]); coord %= f[len - 1 - i]; r[i] = el.splice(idx, 1)[0]; } return r; }
+    function getCpCoord(c) { return permToCoord(c.cp); }
+    function getUdEpCoord(c) { return permToCoord(c.ep.slice(0, 8)); }
+    function getSlicePermCoord(c) { return permToCoord(c.ep.slice(8, 12).map(x => x - 8)); }
+
+    let ready = false, twistMove, flipMove, sliceMove, twistSlicePrune, flipSlicePrune, cpMove, udEpMove, slicePermMove, cpSlicePrune, epSlicePrune;
+    function initTables() {
+      if (ready) return;
+      twistMove = Array.from({ length: 2187 }, () => new Uint16Array(18));
+      for (let i = 0; i < 2187; i++) { const c = setTwist(i); for (let m = 0; m < 18; m++) twistMove[i][m] = getTwist(mulCubie(c, MOVE_CUBIES[m])); }
+      flipMove = Array.from({ length: 2048 }, () => new Uint16Array(18));
+      for (let i = 0; i < 2048; i++) { const c = setFlip(i); for (let m = 0; m < 18; m++) flipMove[i][m] = getFlip(mulCubie(c, MOVE_CUBIES[m])); }
+      sliceMove = Array.from({ length: 495 }, () => new Uint16Array(18));
+      for (let i = 0; i < 495; i++) { const c = setSlice(i); for (let m = 0; m < 18; m++) sliceMove[i][m] = getSlice(mulCubie(c, MOVE_CUBIES[m])); }
+      twistSlicePrune = new Int8Array(2187 * 495).fill(-1); twistSlicePrune[0] = 0;
+      let q = [0], h = 0;
+      while (h < q.length) { const idx = q[h++], t = Math.floor(idx / 495), s = idx % 495, d = twistSlicePrune[idx]; for (let m = 0; m < 18; m++) { const n = twistMove[t][m] * 495 + sliceMove[s][m]; if (twistSlicePrune[n] === -1) { twistSlicePrune[n] = d + 1; q.push(n); } } }
+      flipSlicePrune = new Int8Array(2048 * 495).fill(-1); flipSlicePrune[0] = 0;
+      q = [0]; h = 0;
+      while (h < q.length) { const idx = q[h++], f = Math.floor(idx / 495), s = idx % 495, d = flipSlicePrune[idx]; for (let m = 0; m < 18; m++) { const n = flipMove[f][m] * 495 + sliceMove[s][m]; if (flipSlicePrune[n] === -1) { flipSlicePrune[n] = d + 1; q.push(n); } } }
+      cpMove = Array.from({ length: 40320 }, () => new Uint16Array(10));
+      for (let i = 0; i < 40320; i++) { const c = { cp: coordToPerm(i, 8), co: Array(8).fill(0), ep: [0,1,2,3,4,5,6,7,8,9,10,11], eo: Array(12).fill(0) }; for (let k = 0; k < 10; k++) cpMove[i][k] = getCpCoord(mulCubie(c, MOVE_CUBIES[PHASE2_MOVES[k]])); }
+      udEpMove = Array.from({ length: 40320 }, () => new Uint16Array(10));
+      for (let i = 0; i < 40320; i++) { const c = { cp: [0,1,2,3,4,5,6,7], co: Array(8).fill(0), ep: coordToPerm(i, 8).concat([8,9,10,11]), eo: Array(12).fill(0) }; for (let k = 0; k < 10; k++) udEpMove[i][k] = getUdEpCoord(mulCubie(c, MOVE_CUBIES[PHASE2_MOVES[k]])); }
+      slicePermMove = Array.from({ length: 24 }, () => new Uint8Array(10));
+      for (let i = 0; i < 24; i++) { const c = { cp: [0,1,2,3,4,5,6,7], co: Array(8).fill(0), ep: [0,1,2,3,4,5,6,7].concat(coordToPerm(i, 4).map(x => x + 8)), eo: Array(12).fill(0) }; for (let k = 0; k < 10; k++) slicePermMove[i][k] = getSlicePermCoord(mulCubie(c, MOVE_CUBIES[PHASE2_MOVES[k]])); }
+      cpSlicePrune = new Int8Array(40320 * 24).fill(-1); cpSlicePrune[0] = 0;
+      q = [0]; h = 0;
+      while (h < q.length) { const idx = q[h++], cp = Math.floor(idx / 24), sp = idx % 24, d = cpSlicePrune[idx]; for (let k = 0; k < 10; k++) { const n = cpMove[cp][k] * 24 + slicePermMove[sp][k]; if (cpSlicePrune[n] === -1) { cpSlicePrune[n] = d + 1; q.push(n); } } }
+      epSlicePrune = new Int8Array(40320 * 24).fill(-1); epSlicePrune[0] = 0;
+      q = [0]; h = 0;
+      while (h < q.length) { const idx = q[h++], ep = Math.floor(idx / 24), sp = idx % 24, d = epSlicePrune[idx]; for (let k = 0; k < 10; k++) { const n = udEpMove[ep][k] * 24 + slicePermMove[sp][k]; if (epSlicePrune[n] === -1) { epSlicePrune[n] = d + 1; q.push(n); } } }
+      ready = true;
+    }
+
+    function solve(startCubie) {
+      initTables();
+      const t0 = getTwist(startCubie), f0 = getFlip(startCubie), s0 = getSlice(startCubie);
+      const p1 = [];
+      function dfs1(t, f, s, d, last) {
+        if (Math.max(twistSlicePrune[t * 495 + s], flipSlicePrune[f * 495 + s]) > d) return false;
+        if (d === 0) return t === 0 && f === 0 && s === 0;
+        for (let m = 0; m < 18; m++) {
+          const face = Math.floor(m / 3);
+          if (face === last || (last !== -1 && (face % 3 === last % 3) && face < last)) continue;
+          p1.push(m);
+          if (dfs1(twistMove[t][m], flipMove[f][m], sliceMove[s][m], d - 1, face)) return true;
+          p1.pop();
+        }
+        return false;
+      }
+      for (let d1 = 0; d1 <= 12; d1++) if (dfs1(t0, f0, s0, d1, -1)) break;
+      let cur = startCubie;
+      for (const m of p1) cur = mulCubie(cur, MOVE_CUBIES[m]);
+      const cp0 = getCpCoord(cur), ep0 = getUdEpCoord(cur), sp0 = getSlicePermCoord(cur), p2 = [];
+      const lastP1 = p1.length ? Math.floor(p1[p1.length - 1] / 3) : -1;
+      function dfs2(cp, ep, sp, d, last) {
+        if (Math.max(cpSlicePrune[cp * 24 + sp], epSlicePrune[ep * 24 + sp]) > d) return false;
+        if (d === 0) return cp === 0 && ep === 0 && sp === 0;
+        for (let k = 0; k < 10; k++) {
+          const m = PHASE2_MOVES[k], face = Math.floor(m / 3);
+          if (face === last || (last !== -1 && (face % 3 === last % 3) && face < last)) continue;
+          p2.push(m);
+          if (dfs2(cpMove[cp][k], udEpMove[ep][k], slicePermMove[sp][k], d - 1, face)) return true;
+          p2.pop();
+        }
+        return false;
+      }
+      for (let d2 = 0; d2 <= 18; d2++) if (dfs2(cp0, ep0, sp0, d2, lastP1)) break;
+      return p1.concat(p2).map(m => MOVES_18[m]);
+    }
+    return { solve };
+  })();
+
+  function solveCubeMoves(startNet) {
+    const resolved = resolveCanonicalNetAndCubie(startNet);
+    if (resolved.error || isSolved(resolved.canonNet)) return [];
+    return KOCIEMBA.solve(resolved.cubie);
+  }
+
+  // ============================================================================
+  // КИНЕМАТИКА РОБОТА (ТОЛКАТЕЛЬ: D -> B -> U -> F -> D) ИЗ СТАРТОВОЙ ПОЗЫ
+  // ============================================================================
+
+  function getCanonicalStartOrientation() {
+    return { U: "U", D: "D", F: "F", B: "B", L: "L", R: "R" };
+  }
+
+  // Толкатель (Порт A) перекидывает кубик с грани D на B:
+  // D -> B, B -> U, U -> F, F -> D (на платформу D опускается грань из слота F!)
+  function simPushFlip(o) {
+    return {
+      B: o.D,
+      U: o.B,
+      F: o.U,
+      D: o.F,
+      R: o.R,
+      L: o.L
+    };
+  }
+
+  // Поворот площадки +90° (вправо сверху): L -> F -> R -> B -> L
+  function simTurnPlatform(o, quarterTurns) {
+    const t = ((quarterTurns % 4) + 4) % 4;
+    let cur = { ...o };
+    for (let i = 0; i < t; i++) {
+      cur = { U: cur.U, D: cur.D, F: cur.L, R: cur.F, B: cur.R, L: cur.B };
+    }
+    return cur;
+  }
+
+  function projectSimCubeToRobot3d(simCube, ori) {
+    const out = {};
+    for (const slot of ["U", "D", "F", "B", "R", "L"]) {
+      const logicFace = ori[slot];
+      out[slot] = simCube[logicFace].slice();
+    }
+    return out;
+  }
+
+  function buildRobotStepsFromMoves(moves, bottomSign = -1) {
+    let ori = getCanonicalStartOrientation();
+
+    function findSlot(o, targetFace) {
+      for (const s of ["D", "F", "U", "B", "L", "R"]) {
+        if (o[s] === targetFace) return s;
+      }
+      return "D";
+    }
+
+    return moves.map((mv, idx) => {
+      const targetFace = mv[0];
+      const moveCwTurns = mv.endsWith("2") ? 2 : mv.endsWith("'") ? -1 : 1;
+      const actions = [];
+      const descParts = [];
+
+      let slot = findSlot(ori, targetFace);
+
+      // 1. Выводим целевую грань в слот F (фронт), откуда толкатель опрокинет её на платформу D (F -> D)
+      if (slot === "L") {
+        actions.push({ type: "rotateC", turns: 1 });
+        descParts.push("поворот вправо +90° (на фронт)");
+        ori = simTurnPlatform(ori, 1);
+        slot = findSlot(ori, targetFace);
+      } else if (slot === "R") {
+        actions.push({ type: "rotateC", turns: -1 });
+        descParts.push("поворот влево -90° (на фронт)");
+        ori = simTurnPlatform(ori, -1);
+        slot = findSlot(ori, targetFace);
+      } else if (slot === "B") {
+        actions.push({ type: "rotateC", turns: 2 });
+        descParts.push("поворот 180° (на фронт)");
+        ori = simTurnPlatform(ori, 2);
+        slot = findSlot(ori, targetFace);
+      }
+
+      // 2. Опрокидываем грань на платформу D по схеме D -> B -> U -> F -> D
+      if (slot === "F") {
+        actions.push({ type: "flipA" });
+        descParts.push("толкнуть-вернуть");
+        ori = simPushFlip(ori);
+      } else if (slot === "U") {
+        actions.push({ type: "flipA" }, { type: "flipA" });
+        descParts.push("толкнуть-вернуть ×2");
+        ori = simPushFlip(simPushFlip(ori));
+      }
+
+      // 3. Зажимаем верхние 2 слоя и крутим нижний слой
+      const robotBottomTurns = moveCwTurns === 2 ? 2 : moveCwTurns * bottomSign;
+      const angleLabel = robotBottomTurns === 2 ? "180°" : robotBottomTurns === -1 ? "влево -90°" : "вправо +90°";
+
+      actions.push({ type: "clampB" });
+      actions.push({ type: "rotateC", turns: robotBottomTurns });
+      actions.push({ type: "releaseB" });
+      descParts.push(`зажать → поворот ${angleLabel} → разжать`);
+
+      return {
+        index: idx + 1,
+        move: mv,
+        label: `Шаг ${idx + 1}: Грань ${mv} (${descParts.join(" → ")})`,
+        done: false,
+        actions
+      };
+    });
+  }
+
+  function applySingleSimAction(simCube, ori, flags, act, bottomSign = -1) {
+    if (act.type === "clampB") {
+      flags.clamped = true;
+      return { ok: true, simCube, ori };
+    }
+    if (act.type === "releaseB") {
+      flags.clamped = false;
+      return { ok: true, simCube, ori };
+    }
+    if (act.type === "flipA") {
+      if (flags.clamped) return { ok: false, reason: "Толкатель при зажатой клешне", simCube, ori };
+      return { ok: true, simCube, ori: simPushFlip(ori) };
+    }
+    if (act.type === "rotateC") {
+      if (!flags.clamped) {
+        return { ok: true, simCube, ori: simTurnPlatform(ori, act.turns) };
+      }
+      const bottomFace = ori.D;
+      const cwCount = (((act.turns * bottomSign) % 4) + 4) % 4;
+      let nextCube = cloneNet(simCube);
+      for (let k = 0; k < cwCount; k++) {
+        nextCube = applyBasicMove(nextCube, bottomFace);
+      }
+      return { ok: true, simCube: nextCube, ori };
+    }
+    return { ok: true, simCube, ori };
+  }
+
+  function getActiveBottomSign() {
+    return state.invertBottomLayer ? 1 : -1;
+  }
+
+  function buildAndVerifyRobotPlan(canonNet, moves) {
+    const bSign = getActiveBottomSign();
+    const steps = buildRobotStepsFromMoves(moves, bSign);
+    let simCube = cloneNet(canonNet);
+    let ori = getCanonicalStartOrientation();
+    const flags = { clamped: false };
+    let okRun = true;
+
+    for (const step of steps) {
+      for (const act of step.actions) {
+        const res = applySingleSimAction(simCube, ori, flags, act, bSign);
+        if (!res.ok) { okRun = false; break; }
+        simCube = res.simCube;
+        ori = res.ori;
+      }
+      if (!okRun) break;
+    }
+
+    const solved = okRun && isSolved(simCube);
+    return {
+      ok: solved,
+      steps,
+      bottomSign: bSign,
+      reason: solved ? "OK" : "После симуляции всех шагов кубик не сошелся"
+    };
+  }
+
+  function updateLive3dProjectionForStep(step, activeStepIndex) {
+    const resolved = resolveCanonicalNetAndCubie(state.cubeNet);
+    if (resolved.error) return;
+
+    const bSign = getActiveBottomSign();
+    let simCube = cloneNet(resolved.canonNet);
+    let ori = getCanonicalStartOrientation();
+    const flags = { clamped: false };
+
+    for (let i = 0; i <= activeStepIndex && i < state.plannedSteps.length; i++) {
+      const s = state.plannedSteps[i];
+      for (const act of s.actions) {
+        const res = applySingleSimAction(simCube, ori, flags, act, bSign);
+        if (!res.ok) break;
+        simCube = res.simCube;
+        ori = res.ori;
+      }
+    }
+
+    state.live3dNet = projectSimCubeToRobot3d(simCube, ori);
+    state.live3dLabel = isSolved(simCube)
+      ? `Шаг ${step.index}/${state.plannedSteps.length} (${step.move}): КУБИК СОБРАН (вверху=${ori.U})`
+      : `Шаг ${step.index}/${state.plannedSteps.length} (${step.move}): вверху=${ori.U}, фронт=${ori.F}, право=${ori.R}`;
+    renderCube3d(state.live3dNet, state.live3dLabel);
+  }
+
+  function renderStepsMonitor() {
+    const monitor = $("stepsMonitor");
+    const countBadge = $("stepsCountBadge");
+    if (!monitor) return;
+
+    if (countBadge) {
+      const doneCnt = state.plannedSteps.filter(s => s.done).length;
+      countBadge.textContent = state.plannedSteps.length
+        ? `${doneCnt}/${state.plannedSteps.length} шагов`
+        : "0 шагов";
+    }
+
+    if (!state.plannedSteps.length) {
+      const rep = getValidationReport(state.cubeNet);
+      monitor.innerHTML = `<div class="text-slate-400 text-[11px]">${rep.reason}</div>`;
+      return;
+    }
+
+    monitor.innerHTML = "";
+    state.plannedSteps.forEach((step) => {
+      const row = document.createElement("div");
+      row.id = `stepRow_${step.index}`;
+      row.className = step.done
+        ? "px-2.5 py-1.5 rounded-lg bg-emerald-950/50 border border-emerald-700/60 text-emerald-400 font-semibold transition-colors"
+        : "px-2.5 py-1.5 rounded-lg bg-sky-950/40 border border-sky-800/60 text-sky-400 font-semibold transition-colors";
+      row.textContent = `${step.done ? "✓ " : "• "}${step.label}`;
+      monitor.appendChild(row);
+    });
+  }
+
+  function updatePlannedStepsFromCube() {
+    const movesBox = $("solveMovesDisplay");
+    const simBadge = $("simVerifyBadge");
+    const report = getValidationReport(state.cubeNet);
+    if (!report.valid) {
+      state.plannedSteps = [];
+      renderStepsMonitor();
+      if (movesBox) {
+        movesBox.classList.remove("hidden");
+        movesBox.textContent = "Проверка развертки: " + report.reason;
+      }
+      if (simBadge) simBadge.classList.add("hidden");
+      return;
+    }
+
+    const resolved = resolveCanonicalNetAndCubie(state.cubeNet);
+    if (!resolved.error && isSolved(resolved.canonNet)) {
+      state.plannedSteps = [];
+      renderStepsMonitor();
+      if (movesBox) {
+        movesBox.classList.remove("hidden");
+        movesBox.textContent = "Кубик уже собран!";
+      }
+      if (simBadge) simBadge.classList.add("hidden");
+      return;
+    }
+
+    const moves = solveCubeMoves(state.cubeNet);
+    const plan = buildAndVerifyRobotPlan(resolved.canonNet, moves);
+    state.plannedSteps = plan.steps;
+    renderStepsMonitor();
+
+    if (movesBox) {
+      movesBox.classList.remove("hidden");
+      movesBox.textContent = `Алгоритм Коцембы (${moves.length} ходов): ${moves.join(" ")}`;
+    }
+    if (simBadge) {
+      simBadge.classList.remove("hidden", "text-emerald-400", "text-rose-400");
+      simBadge.classList.add(plan.ok ? "text-emerald-400" : "text-rose-400");
+      simBadge.textContent = plan.ok
+        ? `✓ Симулятор механики: все ${state.plannedSteps.length} шагов проверены (D→B→U→F→D)`
+        : `✗ Ошибка симуляции: ${plan.reason}`;
+    }
+    logMsg(`Рассчитан план сборки: ${state.plannedSteps.length} шагов (${moves.join(" ")}) | Симулятор: ${plan.reason}`);
+  }
+
+  window.rotateSelectedFace = function (dir) {
+    const f = state.activeFace;
+    if (!state.cubeNet[f]) return;
+    const camArr = toCameraViewFace(state.cubeNet[f], f);
+    const rotatedCamArr = rotateGridCW(camArr, dir);
+    state.cubeNet[f] = fromCameraViewFace(rotatedCamArr, f);
+    state.live3dNet = null;
+    state.live3dLabel = null;
+    renderAllCubeViews();
+    updatePlannedStepsFromCube();
+  };
+
+  // После сканирования [D] следующее нажатие «Плэй / Шаг» выполняет: Толкнуть ×2 → Поворот +90°
+  window.playScanStep = async function () {
+    const now = performance.now();
+    if (now - state.lastScanClickTs < 1000) return;
+    state.lastScanClickTs = now;
+
+    if (state.scanningStepBusy || state.autoSolving || state.steppingSingle) return;
+
+    state.emergencyStop = false;
+    state.scanningStepBusy = true;
+    setScanBtnLocked(true);
+
+    try {
+      const currentIdx = SCAN_ORDER.indexOf(state.activeFace);
+      const safeIdx = currentIdx === -1 ? 0 : currentIdx;
+      const currentFace = SCAN_ORDER[safeIdx];
+
+      if (!state.scannedFaces[currentFace]) {
+        const msg = `Сначала выполните «Считать в грань [${currentFace}]» — скан [${currentFace}] ещё не зафиксирован.`;
+        setScanStatusText(msg, "warn");
+        logMsg(msg);
+        return;
+      }
+
+      if (safeIdx < SCAN_ORDER.length - 1) {
+        const nextIdx = safeIdx + 1;
+        const nextFace = SCAN_ORDER[nextIdx];
+
+        setScanStatusText(`Выполнение перехода к грани ${nextIdx + 1}/6 [${nextFace}]...`, "info");
+        logMsg(`Переход к скану [${nextFace}] (${nextIdx + 1}/6)`);
+
+        if (nextFace === "F") {
+          await window.flipCubeCycle();
+          if (state.emergencyStop) return;
+          state.cellMap = mapFlipA(state.cellMap);
+        } else if (nextFace === "R") {
+          await window.rotatePlatformC(1);
+          if (state.emergencyStop) return;
+          state.cellMap = mapMoveLtoF(state.cellMap);
+          await sleep(140);
+          await window.flipCubeCycle();
+          if (state.emergencyStop) return;
+          state.cellMap = mapFlipA(state.cellMap);
+        } else if (nextFace === "B") {
+          await window.flipCubeCycle();
+          if (state.emergencyStop) return;
+          state.cellMap = mapFlipA(state.cellMap);
+        } else if (nextFace === "L") {
+          await window.flipCubeCycle();
+          if (state.emergencyStop) return;
+          state.cellMap = mapFlipA(state.cellMap);
+        } else if (nextFace === "D") {
+          await window.rotatePlatformC(-1);
+          if (state.emergencyStop) return;
+          state.cellMap = mapMoveRtoF(state.cellMap);
+          await sleep(140);
+          await window.flipCubeCycle();
+          if (state.emergencyStop) return;
+          state.cellMap = mapFlipA(state.cellMap);
+        }
+
+        await sleep(250);
+        state.scanIndex = nextIdx;
+        state.activeFace = nextFace;
+        renderAllCubeViews();
+
+        setScanStatusText(
+          `Грань ${nextIdx + 1}/6 [${nextFace}] под камерой. Нажмите «Считать в грань [${nextFace}]».`,
+          "info"
+        );
+      } else {
+        setScanStatusText("Возврат кубика в стартовое положение (толкнуть ×2 → поворот +90°)...", "info");
+        logMsg("Возврат кубика в стартовую позицию (Толкнуть ×2 → Поворот +90°)...");
+        await returnCubeToStartPoseAfterScan();
+        if (state.emergencyStop) return;
+
+        state.cellMap = createInitialCellMap();
+        state.scanIndex = 0;
+        state.activeFace = "U";
+        state.live3dNet = null;
+        state.live3dLabel = null;
+        renderAllCubeViews();
+        updatePlannedStepsFromCube();
+
+        const report = getValidationReport(state.cubeNet);
+        const msg = report.valid
+          ? "Кубик возвращён в стартовое положение [U сверху, F спереди]! Все 54/54 готовы к сборке."
+          : "Возврат выполнен, но проверьте развертку: " + report.reason;
+        setScanStatusText(msg, report.valid ? "done" : "warn");
+        logMsg(msg);
+      }
+    } finally {
+      state.scanningStepBusy = false;
+      setScanBtnLocked(false);
+    }
+  };
+
+  window.captureCurrentFace = function () {
+    if (state.scanningStepBusy) return;
+    const targetFace = state.activeFace;
+    const snap = captureFreshFrameGrid();
+    if (!snap) {
+      logMsg("Камера не активна — невозможно считать грань");
+      setScanStatusText("Ошибка: камера не активна. Включите камеру.", "warn");
+      return;
+    }
+
+    const baseRot = FACE_SCAN_ROT_CW[targetFace] || 0;
+    const totalCw = (baseRot + (state.config.camRotOffset || 0)) % 4;
+    const orientedCamColors = rotateGridCW(snap.colors, totalCw);
+    const orientedRaw = rotateGridCW(snap.rawRgb, totalCw);
+
+    state.cubeNet[targetFace] = fromCameraViewFace(orientedCamColors, targetFace);
+    state.rawCapturedRgb[targetFace] = orientedRaw.map(c => c.slice());
+    state.scannedFaces[targetFace] = true;
+    state.live3dNet = null;
+    state.live3dLabel = null;
+
+    const rec = orientedCamColors.join("");
+    logMsg(`Грань [${targetFace}] записана: ${rec}`);
+
+    const idx = SCAN_ORDER.indexOf(targetFace);
+    if (idx !== -1 && idx < SCAN_ORDER.length - 1) {
+      const nextFace = SCAN_ORDER[idx + 1];
+      setScanStatusText(
+        `Грань [${targetFace}] записана (${rec}). Нажмите «Плэй / Шаг» для перехода на [${nextFace}].`,
+        "done"
+      );
+    } else {
+      setScanStatusText(
+        `Последняя грань [${targetFace}] записана (${rec}). Нажмите «Плэй / Шаг» (Толкнуть ×2 → +90°) для возврата.`,
+        "done"
+      );
+    }
+
+    renderAllCubeViews();
+    updatePlannedStepsFromCube();
+  };
+
+  window.fillDemoCube = function () {
+    state.cubeNet = createPresetNet();
+    state.rawCapturedRgb = createFreshRawNet();
+    state.scannedFaces = { U: true, L: true, F: true, R: true, B: true, D: true };
+    state.scanIndex = 0;
+    state.activeFace = "U";
+    state.cellMap = createInitialCellMap();
+    state.live3dNet = null;
+    state.live3dLabel = null;
+    setScanStatusText("Загружена стартовая сетка START_NET_V1 в исходной позе (U сверху, F спереди).", "done");
+    renderAllCubeViews();
+    updatePlannedStepsFromCube();
+    logMsg("Загружена стартовая раскладка сетки START_NET_V1 (54/54)");
+  };
+
+  window.clearCubeNet = function () {
+    state.cubeNet = createFreshNet();
+    state.rawCapturedRgb = createFreshRawNet();
+    state.scannedFaces = { U: false, L: false, F: false, R: false, B: false, D: false };
+    state.activeFace = "U";
+    state.scanIndex = 0;
+    state.cellMap = createInitialCellMap();
+    state.plannedSteps = [];
+    state.live3dNet = null;
+    state.live3dLabel = null;
+    setScanStatusText("Грань 1/6 [U] под камерой. Нажмите «Считать в грань [U]», затем «Плэй / Шаг» для перехода на [F].", "info");
+    renderAllCubeViews();
+    renderStepsMonitor();
+    const movesBox = $("solveMovesDisplay");
+    if (movesBox) movesBox.classList.add("hidden");
+    const simBadge = $("simVerifyBadge");
+    if (simBadge) simBadge.classList.add("hidden");
+  };
+
+  function renderAllCubeViews() {
+    document.querySelectorAll(".face-box").forEach((box) => {
+      const f = box.dataset.face;
+      const faceColors = state.cubeNet[f] || Array(9).fill("X");
+      box.classList.toggle("active-face", f === state.activeFace);
+      box.classList.toggle("scanned-face", !!state.scannedFaces[f] && f !== state.activeFace);
+      box.innerHTML = "";
+      faceColors.forEach((c) => {
+        const s = document.createElement("div");
+        s.className = "sticker";
+        s.style.backgroundColor = (COLORS[c] || COLORS.X).hex;
+        box.appendChild(s);
+      });
+    });
+
+    const badge = $("activeFaceBadge");
+    if (badge) badge.textContent = state.activeFace;
+    const title = $("selectedFaceTitle");
+    if (title) title.textContent = FACE_NAMES[state.activeFace];
+
+    const editor = $("activeFaceEditor");
+    if (editor) {
+      const curFaceKey = state.activeFace;
+      const curOrigamiColors = state.cubeNet[curFaceKey] || Array(9).fill("X");
+      const curCamColors = toCameraViewFace(curOrigamiColors, curFaceKey);
+      editor.innerHTML = "";
+      curCamColors.forEach((c, idx) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "aspect-square rounded-md border border-slate-600 cursor-pointer";
+        btn.style.backgroundColor = (COLORS[c] || COLORS.X).hex;
+        btn.onclick = () => {
+          const latestCam = toCameraViewFace(state.cubeNet[curFaceKey], curFaceKey);
+          const nextIdx = (COLOR_CYCLE.indexOf(latestCam[idx]) + 1) % COLOR_CYCLE.length;
+          latestCam[idx] = COLOR_CYCLE[nextIdx];
+          state.cubeNet[curFaceKey] = fromCameraViewFace(latestCam, curFaceKey);
+          state.live3dNet = null;
+          state.live3dLabel = null;
+          renderAllCubeViews();
+          updatePlannedStepsFromCube();
+        };
+        editor.appendChild(btn);
+      });
+    }
+
+    const counts = { W: 0, Y: 0, R: 0, O: 0, B: 0, G: 0 };
+    let filled = 0;
+    for (const f of Object.keys(state.cubeNet)) {
+      for (const c of state.cubeNet[f]) {
+        if (counts[c] !== undefined) {
+          counts[c]++;
+          filled++;
+        }
+      }
+    }
+    const countersEl = $("colorCounters");
+    if (countersEl) {
+      countersEl.innerHTML = COLOR_CYCLE.map(
+        (k) => `<span style="color:${COLORS[k].hex}" class="${counts[k] === 9 ? 'font-bold underline' : ''}">${k}:${counts[k]}</span>`
+      ).join("");
+    }
+    const valBadge = $("validationBadge");
+    const report = getValidationReport(state.cubeNet);
+    if (valBadge) {
+      valBadge.textContent = report.valid ? "Готово (54/54)" : `${filled}/54`;
+      valBadge.className = report.valid ? "text-[11px] font-mono text-emerald-400" : "text-[11px] font-mono text-amber-400";
+    }
+
+    if (state.live3dNet) {
+      renderCube3d(state.live3dNet, state.live3dLabel || "3D-проекция шага сборки");
+    } else {
+      const net3d = buildCorrect3dNet(state.cubeNet);
+      const info = report.valid
+        ? "3D-модель (стартовая поза: U сверху, F спереди, R справа) — готова к сборке"
+        : "3D-модель (стартовая поза: U сверху, F спереди, R справа)";
+      renderCube3d(net3d, info);
+    }
+  }
+
+  async function executeRobotAction(act) {
+    if (state.emergencyStop) return;
+    if (act.type === "rotateC") {
+      await window.rotatePlatformC(act.turns);
+    } else if (act.type === "clampB") {
+      await window.clampClawB();
+    } else if (act.type === "releaseB") {
+      await window.releaseClawB();
+    } else if (act.type === "flipA") {
+      await window.flipCubeCycle();
+    }
+  }
+
+  window.runSingleStepSolve = async function () {
+    if (state.autoSolving || state.steppingSingle || state.scanningStepBusy) return;
+    state.emergencyStop = false;
+    state.isPaused = false;
+
+    const stage = $("autoStageText");
+    const pct = $("autoPercentText");
+    const bar = $("autoProgressBar");
+
+    const report = getValidationReport(state.cubeNet);
+    if (!report.valid) {
+      if (stage) stage.textContent = "Ошибка: " + report.reason;
+      logMsg("Один шаг отменен: " + report.reason);
+      return;
+    }
+
+    if (!state.plannedSteps.length) {
+      updatePlannedStepsFromCube();
+    }
+
+    const steps = state.plannedSteps;
+    const nextIdx = steps.findIndex((s) => !s.done);
+    if (nextIdx === -1) {
+      if (stage) stage.textContent = "Кубик уже собран!";
+      if (pct) pct.textContent = "100%";
+      if (bar) bar.style.width = "100%";
+      return;
+    }
+
+    state.steppingSingle = true;
+    const step = steps[nextIdx];
+    if (stage) stage.textContent = `Один шаг: ${step.label}`;
+    logMsg(`Выполнение одного шага: ${step.label}`);
+    updateLive3dProjectionForStep(step, nextIdx);
+
+    try {
+      for (const act of step.actions) {
+        if (state.emergencyStop) return;
+        await executeRobotAction(act);
+        await sleep(90);
+      }
+
+      if (state.emergencyStop) return;
+      step.done = true;
+      renderStepsMonitor();
+      updateLive3dProjectionForStep(step, nextIdx);
+
+      const doneCnt = steps.filter((s) => s.done).length;
+      const p = Math.round((doneCnt / steps.length) * 100);
+      if (pct) pct.textContent = p + "%";
+      if (bar) bar.style.width = p + "%";
+      if (stage) {
+        stage.textContent = doneCnt === steps.length
+          ? "Кубик собран!"
+          : `Выполнен шаг ${step.index}/${steps.length} (ожидание)`;
+      }
+
+      const rowEl = $(`stepRow_${step.index}`);
+      if (rowEl) rowEl.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    } finally {
+      state.steppingSingle = false;
+    }
+  };
+
+  window.runAutoSolvePipeline = async function () {
+    if (state.steppingSingle || state.scanningStepBusy) return;
+    if (state.autoSolving) {
+      if (state.isPaused) {
+        state.isPaused = false;
+        updatePlayPauseUI();
+      }
+      return;
+    }
+    state.emergencyStop = false;
+    state.isPaused = false;
+    state.autoSolving = true;
+    updatePlayPauseUI();
+
+    const stage = $("autoStageText");
+    const pct = $("autoPercentText");
+    const bar = $("autoProgressBar");
+
+    const setProgress = (p, text) => {
+      if (stage) stage.textContent = text;
+      if (pct) pct.textContent = p + "%";
+      if (bar) bar.style.width = p + "%";
+    };
+
+    try {
+      setProgress(10, "Проверка развертки кубика...");
+      await sleep(200);
+      if (state.emergencyStop) return;
+
+      const report = getValidationReport(state.cubeNet);
+      if (!report.valid) {
+        setProgress(0, "Ошибка: " + report.reason);
+        logMsg("Автосборка отменена: " + report.reason);
+        return;
+      }
+
+      if (!state.plannedSteps.length) {
+        updatePlannedStepsFromCube();
+      }
+
+      const steps = state.plannedSteps;
+      if (!steps.length) {
+        setProgress(100, "Кубик уже собран!");
+        return;
+      }
+
+      for (let i = 0; i < steps.length; i++) {
+        if (state.emergencyStop) return;
+        await waitWhilePaused();
+        if (state.emergencyStop) return;
+
+        const step = steps[i];
+        if (step.done) continue;
+
+        const p = 15 + Math.round(((i + 1) / steps.length) * 85);
+        setProgress(p, `Выполнение: ${step.label}`);
+        updateLive3dProjectionForStep(step, i);
+
+        for (const act of step.actions) {
+          if (state.emergencyStop) return;
+          await waitWhilePaused();
+          if (state.emergencyStop) return;
+
+          await executeRobotAction(act);
+          await sleep(90);
+        }
+
+        if (state.emergencyStop) return;
+        step.done = true;
+        renderStepsMonitor();
+        updateLive3dProjectionForStep(step, i);
+        const rowEl = $(`stepRow_${step.index}`);
+        if (rowEl) rowEl.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      }
+
+      if (!state.emergencyStop) {
+        setProgress(100, "Кубик собран!");
+        logMsg("Автосборка успешно завершена");
+      }
+    } finally {
+      state.autoSolving = false;
+      state.isPaused = false;
+      updatePlayPauseUI();
+    }
+  };
+
+  function syncSettingsUI() {
+    const bindCheck = (id, key) => {
+      const el = $(id);
+      if (!el) return;
+      el.checked = !!state.config[key];
+      el.onchange = () => { state.config[key] = el.checked; saveConfig(); };
+    };
+    const bindRange = (id, valId, key, suffix = "°") => {
+      const el = $(id);
+      const vEl = $(valId);
+      if (!el) return;
+      el.value = state.config[key];
+      if (vEl) vEl.textContent = state.config[key] + suffix;
+      el.oninput = () => {
+        state.config[key] = Number(el.value);
+        if (vEl) vEl.textContent = state.config[key] + suffix;
+        saveConfig();
+      };
+    };
+
+    bindCheck("invA", "invA");
+    bindRange("rangeDegA", "valDegA", "degA", "°");
+    bindRange("rangeSpdA", "valSpdA", "spdA", "%");
+
+    bindCheck("invB", "invB");
+    bindRange("rangeDegB", "valDegB", "degB", "°");
+    bindRange("rangeSpdB", "valSpdB", "spdB", "%");
+
+    bindCheck("invC", "invC");
+    bindRange("rangeCalib90C", "valCalib90C", "calib90C", "°");
+    bindRange("rangeBacklashC", "valBacklashC", "backlashC", "°");
+    bindRange("rangeSpdC", "valSpdC", "spdC", "%");
+
+    const gearEl = $("gearRatioC");
+    if (gearEl) {
+      gearEl.value = String(state.config.gearC);
+      gearEl.onchange = () => { state.config.gearC = Number(gearEl.value); saveConfig(); };
+    }
+
+    const camRotEl = $("camRotOffset");
+    if (camRotEl) {
+      camRotEl.value = String(state.config.camRotOffset || 0);
+      camRotEl.onchange = () => { state.config.camRotOffset = Number(camRotEl.value); saveConfig(); };
+    }
+  }
+
+  document.querySelectorAll(".face-box").forEach((box) => {
+    box.addEventListener("click", () => {
+      state.activeFace = box.dataset.face;
+      const idx = SCAN_ORDER.indexOf(state.activeFace);
+      if (idx !== -1) state.scanIndex = idx;
+      renderAllCubeViews();
+    });
+  });
+
+  document.querySelectorAll(".preset-a").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.config.degA = Number(btn.dataset.deg);
+      state.config.spdA = Number(btn.dataset.spd);
+      saveConfig();
+      syncSettingsUI();
+    });
+  });
+
+  document.querySelectorAll(".nudge-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const p = btn.dataset.port;
+      const d = Number(btn.dataset.delta);
+      if (p === "A") rotateMotorDegrees(PORTS.A, d, state.config.spdA, state.config.invA);
+      if (p === "B") rotateMotorDegrees(PORTS.B, d, state.config.spdB, state.config.invB);
+      if (p === "C") rotateMotorDegrees(PORTS.C, d * state.config.gearC, state.config.spdC, state.config.invC);
+    });
+  });
+
+  initCube3dDrag();
+  syncSettingsUI();
+  renderAllCubeViews();
+  updatePlannedStepsFromCube();
+  updatePlayPauseUI();
+})();
+</script>
+</body>
+</html>
