@@ -1,10 +1,10 @@
-<!-- LEGO Boost Rubik's Cube Solver v0.56 (Exact 3D State Projection from Solved SimCube) -->
+<!-- LEGO Boost Rubik's Cube Solver v0.57 (Scanned 3D Orientation Fix + Paste Layout Box) -->
 <!DOCTYPE html>
 <html lang="ru">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-<title>LEGO Boost Rubik's Cube Solver v0.56</title>
+<title>LEGO Boost Rubik's Cube Solver v0.57</title>
 <script src="https://cdn.tailwindcss.com"></script>
 <style>
 body {
@@ -157,8 +157,8 @@ body {
 
 <header class="sticky top-0 z-30 bg-slate-950/95 backdrop-blur border-b border-slate-800 px-3 pt-1.5 pb-2.5">
   <div class="flex items-center justify-between text-[11px] font-mono text-slate-400 mb-1.5 px-1">
-    <span id="appVersion" class="text-sky-400 font-bold">v0.56</span>
-    <span id="jsStatus" class="text-emerald-400">SYSTEM: READY (EXACT 3D SYNC v0.56)</span>
+    <span id="appVersion" class="text-sky-400 font-bold">v0.57</span>
+    <span id="jsStatus" class="text-emerald-400">SYSTEM: READY (3D SCAN ORIENTATION + PASTE BOX v0.57)</span>
   </div>
 
   <div class="flex items-center justify-between gap-2">
@@ -262,10 +262,14 @@ body {
   <section class="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 shadow-lg space-y-3">
     <div class="flex items-center justify-between gap-2 flex-wrap">
       <h2 class="text-sm font-bold uppercase tracking-wider text-slate-200">2. Развертка граней (54) — Оригами</h2>
-      <div class="flex items-center gap-2 flex-wrap">
+      <div class="flex items-center gap-1.5 flex-wrap">
         <button id="btnCopyLayoutText" type="button" onclick="window.copyLayoutToClipboard()"
           class="px-2.5 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-600 active:scale-95 text-white font-bold text-xs shadow cursor-pointer">
-          Копировать раскладку
+          Копировать
+        </button>
+        <button id="btnTogglePasteBox" type="button" onclick="window.togglePasteLayoutBox()"
+          class="px-2.5 py-1.5 rounded-xl bg-sky-700 hover:bg-sky-600 active:scale-95 text-white font-bold text-xs shadow cursor-pointer">
+          Вставить
         </button>
         <button id="btnScanPlayStep" type="button" onclick="window.playScanStep()"
           class="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 active:scale-95 disabled:opacity-45 disabled:pointer-events-none text-white font-extrabold text-xs shadow flex items-center gap-1 cursor-pointer">
@@ -274,7 +278,28 @@ body {
         </button>
         <button id="btnClearNet" type="button" onclick="window.clearCubeNet()"
           class="text-xs text-rose-400 hover:text-rose-300 underline cursor-pointer">
-          Очистить всё
+          Очистить
+        </button>
+      </div>
+    </div>
+
+    <!-- Поле для вставки и загрузки ранее скопированной раскладки -->
+    <div id="pasteLayoutContainer" class="hidden bg-slate-950 border border-sky-800/70 rounded-xl p-2.5 space-y-2">
+      <div class="flex items-center justify-between text-[11px] text-sky-300">
+        <span>Вставьте текст раскладки (START_NET_V1 или JSON):</span>
+        <button type="button" onclick="window.togglePasteLayoutBox(false)" class="text-slate-400 hover:text-white">✕</button>
+      </div>
+      <textarea id="pasteLayoutInput" rows="4"
+        placeholder='START_NET_V1:&#10;U: BYBWWRBWG&#10;L: OBWGGROYG&#10;...'
+        class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2 text-[11px] font-mono text-slate-200 focus:outline-none focus:border-sky-500"></textarea>
+      <div class="flex items-center justify-end gap-2">
+        <button type="button" onclick="document.getElementById('pasteLayoutInput').value=''"
+          class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-300">
+          Очистить поле
+        </button>
+        <button type="button" onclick="window.loadLayoutFromText()"
+          class="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white shadow cursor-pointer">
+          Загрузить в куб
         </button>
       </div>
     </div>
@@ -811,7 +836,7 @@ body {
   };
 
   try {
-    const saved = localStorage.getItem("lego_rubik_cfg_v056");
+    const saved = localStorage.getItem("lego_rubik_cfg_v057");
     if (saved) Object.assign(state.config, JSON.parse(saved));
   } catch (e) {}
 
@@ -819,7 +844,7 @@ body {
 
   function saveConfig() {
     try {
-      localStorage.setItem("lego_rubik_cfg_v056", JSON.stringify(state.config));
+      localStorage.setItem("lego_rubik_cfg_v057", JSON.stringify(state.config));
     } catch (e) {}
   }
 
@@ -868,6 +893,93 @@ body {
     renderAllCubeViews();
   };
 
+  window.togglePasteLayoutBox = function (forceShow) {
+    const box = $("pasteLayoutContainer");
+    if (!box) return;
+    const shouldShow = typeof forceShow === "boolean" ? forceShow : box.classList.contains("hidden");
+    box.classList.toggle("hidden", !shouldShow);
+    if (shouldShow) {
+      const ta = $("pasteLayoutInput");
+      if (ta) ta.focus();
+    }
+  };
+
+  window.loadLayoutFromText = function () {
+    const ta = $("pasteLayoutInput");
+    if (!ta) return;
+    const raw = (ta.value || "").trim();
+    if (!raw) {
+      setScanStatusText("Поле вставки пустое. Вставьте раскладку START_NET_V1 или JSON.", "warn");
+      return;
+    }
+
+    const validColors = new Set(["W", "Y", "R", "O", "B", "G", "X"]);
+    const parsed = {};
+
+    // 1. Попытка распарсить JSON (если в тексте есть {...})
+    const jsonMatch = raw.match(/\{[\s\S]*\}/);
+    if (jsonMatch) {
+      try {
+        const obj = JSON.parse(jsonMatch[0]);
+        for (const f of ["U", "L", "F", "R", "B", "D"]) {
+          if (Array.isArray(obj[f]) && obj[f].length === 9) {
+            parsed[f] = obj[f].map((c) => String(c).toUpperCase());
+          } else if (typeof obj[f] === "string" && obj[f].length === 9) {
+            parsed[f] = obj[f].toUpperCase().split("");
+          }
+        }
+      } catch (e) {}
+    }
+
+    // 2. Построчный разбор формата U: BYBWWRBWG (перекрывает или дополняет)
+    const lines = raw.split(/\r?\n/);
+    for (const line of lines) {
+      const m = line.trim().match(/^([ULFRBD])\s*:\s*([WYROBGX]{9})$/i);
+      if (m) {
+        parsed[m[1].toUpperCase()] = m[2].toUpperCase().split("");
+      }
+    }
+
+    const missing = ["U", "L", "F", "R", "B", "D"].filter(
+      (f) => !parsed[f] || parsed[f].length !== 9 || parsed[f].some((c) => !validColors.has(c))
+    );
+
+    if (missing.length > 0) {
+      setScanStatusText(`Ошибка формата: не найдены или неверны грани [${missing.join(", ")}].`, "warn");
+      logMsg(`Ошибка загрузки раскладки из текста: неверны грани [${missing.join(", ")}]`);
+      return;
+    }
+
+    state.cubeNet = {
+      U: parsed.U.slice(),
+      L: parsed.L.slice(),
+      F: parsed.F.slice(),
+      R: parsed.R.slice(),
+      B: parsed.B.slice(),
+      D: parsed.D.slice()
+    };
+    state.rawCapturedRgb = createFreshRawNet();
+    state.scannedFaces = { U: true, L: true, F: true, R: true, B: true, D: true };
+    state.scanIndex = 5;
+    state.activeFace = "D";
+    state.cellMap = createPostScanCellMap();
+    state.live3dNet = null;
+    state.live3dLabel = null;
+
+    window.togglePasteLayoutBox(false);
+    renderAllCubeViews();
+    updatePlannedStepsFromCube();
+
+    const rep = getValidationReport(state.cubeNet);
+    setScanStatusText(
+      rep.valid
+        ? "Раскладка успешно загружена из текста (54/54) и проверена!"
+        : "Раскладка загружена, но есть замечание: " + rep.reason,
+      rep.valid ? "done" : "warn"
+    );
+    logMsg("Раскладка загружена из текстового поля (" + rep.reason + ")");
+  };
+
   window.copyLayoutToClipboard = async function () {
     const net = state.cubeNet || createFreshNet();
     const payload = [
@@ -895,7 +1007,7 @@ body {
         document.execCommand("copy");
         document.body.removeChild(ta);
       }
-      setScanStatusText("Раскладка скопирована в буфер обмена. Можно вставить в чат и поправить цвета.", "done");
+      setScanStatusText("Раскладка скопирована в буфер обмена. Можно вставить в чат или в поле «Вставить».", "done");
       logMsg("Раскладка скопирована в буфер обмена");
     } catch (err) {
       setScanStatusText("Не удалось скопировать автоматически: " + (err && err.message ? err.message : err), "warn");
@@ -1738,7 +1850,7 @@ body {
   }
 
   // ============================================================================
-  // КИНЕМАТИКА РОБОТА И ТОЧНАЯ 3D-ПРОЕКЦИЯ ИЗ SIMCUBE + ORI
+  // КИНЕМАТИКА РОБОТА И ТОЧНАЯ 3D-ПРОЕКЦИЯ С УЧЕТОМ СКАНИРОВАННОЙ ОРИЕНТАЦИИ
   // ============================================================================
 
   function getPostScanOrientation() {
@@ -1760,18 +1872,27 @@ body {
     return cur;
   }
 
-  // Строит 3D-вид кубика напрямую из актуального состояния simCube и текущей ориентации ori!
-  // Это гарантирует, что когда simCube собран, 3D-модель на 100% однотонна.
+  // Преобразование 3D-вида согласно реальному положению на платформе после сканирования:
+  // поворот на -90° (U -> +90°), перенос F <-> L + 180°, B <-> R + 180°, сторона D без изменений
+  function applyPostScan3dCalibration(rawSlotsNet) {
+    return {
+      U: rot90CWArr(rawSlotsNet.U),
+      F: rot180Arr(rawSlotsNet.L),
+      L: rot180Arr(rawSlotsNet.F),
+      B: rot180Arr(rawSlotsNet.R),
+      R: rot180Arr(rawSlotsNet.B),
+      D: rawSlotsNet.D.slice()
+    };
+  }
+
+  // Строит 3D-вид кубика из актуального состояния simCube и текущей ориентации ori
   function projectSimCubeToRobot3d(simCube, ori) {
-    // Для каждой логической грани (U, D, F, B, R, L) находим поворот наклеек,
-    // соответствующий тому, как эта грань развернута в слоте робота.
-    // Используем эталонную карту поворотов стикеров, синхронную с ori:
-    const out = {};
+    const rawSlots = {};
     for (const slot of ["U", "D", "F", "B", "R", "L"]) {
       const logicFace = ori[slot];
-      out[slot] = simCube[logicFace].slice();
+      rawSlots[slot] = simCube[logicFace].slice();
     }
-    return out;
+    return applyPostScan3dCalibration(rawSlots);
   }
 
   function buildRobotStepsFromMoves(moves, bottomSign = -1) {
@@ -2253,7 +2374,7 @@ body {
       } else {
         const postScanView = projectSimCubeToRobot3d(net3d, getPostScanOrientation());
         const info = report.valid
-          ? "3D-модель в роботе (вверху D, фронт L, право F) — готово к сборке"
+          ? "3D-модель в роботе (вверху D, U+90°, F↔L+180°, B↔R+180°) — готово к сборке"
           : "3D-модель в роботе (вверху D)";
         renderCube3d(postScanView, info);
       }
