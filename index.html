@@ -1,10 +1,10 @@
-<!-- LEGO Boost Rubik's Cube Solver v0.58 (Exact Side-Shift F->L, R->F, B->R, L->B & D Rotation) -->
+<!-- LEGO Boost Rubik's Cube Solver v0.59 (Auto-Reset to Canonical Start Pose after Scan) -->
 <!DOCTYPE html>
 <html lang="ru">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-<title>LEGO Boost Rubik's Cube Solver v0.58</title>
+<title>LEGO Boost Rubik's Cube Solver v0.59</title>
 <script src="https://cdn.tailwindcss.com"></script>
 <style>
 body {
@@ -157,8 +157,8 @@ body {
 
 <header class="sticky top-0 z-30 bg-slate-950/95 backdrop-blur border-b border-slate-800 px-3 pt-1.5 pb-2.5">
   <div class="flex items-center justify-between text-[11px] font-mono text-slate-400 mb-1.5 px-1">
-    <span id="appVersion" class="text-sky-400 font-bold">v0.58</span>
-    <span id="jsStatus" class="text-emerald-400">SYSTEM: READY (3D SHIFT R->F->L->B->R + D90 v0.58)</span>
+    <span id="appVersion" class="text-sky-400 font-bold">v0.59</span>
+    <span id="jsStatus" class="text-emerald-400">SYSTEM: READY (CANONICAL RESET POSE v0.59)</span>
   </div>
 
   <div class="flex items-center justify-between gap-2">
@@ -305,7 +305,7 @@ body {
     </div>
 
     <div id="scanSequenceStatus" class="bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-emerald-400 font-medium">
-      Развертка в виде «оригами» (складывается в 3D-куб). В редакторе ниже грань показана так, как её видит камера.
+      Развертка в виде «оригами» (складывается в 3D-куб). После сканирования [D] нажмите «Плэй / Шаг» для возврата куба в стартовое положение.
     </div>
 
     <div class="cube-net" id="cubeNetContainer">
@@ -348,15 +348,10 @@ body {
     <div class="bg-slate-950 rounded-xl p-3 border border-slate-800 space-y-2">
       <div class="flex items-center justify-between gap-2">
         <div>
-          <h3 class="text-xs font-bold uppercase tracking-wider text-sky-300">3D-модель кубика в программе</h3>
+          <h3 class="text-xs font-bold uppercase tracking-wider text-sky-300">3D-модель кубика (стартовая ориентация U-F-R)</h3>
           <p id="cube3dRotSummary" class="text-[10px] font-mono text-slate-400">Потяните мышью или пальцем для вращения 3D-куба</p>
         </div>
         <div class="flex items-center gap-1 shrink-0">
-          <button type="button" onclick="window.cycle3dBottomRot()" title="Поправка поворота грани D в 3D"
-            id="btn3dBottomRot"
-            class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[10px] font-mono text-amber-300 border border-slate-700 cursor-pointer">
-            D:+90°
-          </button>
           <button type="button" onclick="window.setCube3dView(-26, -34)"
             class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[10px] text-slate-200 border border-slate-700 cursor-pointer">
             U-F-R
@@ -739,16 +734,6 @@ body {
     return m;
   }
 
-  function createPostScanCellMap() {
-    let m = createInitialCellMap();
-    m = mapFlipA(m);
-    m = mapFlipA(mapMoveRtoF(m));
-    m = mapFlipA(mapMoveRtoF(m));
-    m = mapFlipA(mapMoveRtoF(m));
-    m = mapFlipA(mapMoveLtoF(m));
-    return m;
-  }
-
   function rot90CWArr(a) {
     return [a[6], a[3], a[0], a[7], a[4], a[1], a[8], a[5], a[2]];
   }
@@ -813,7 +798,7 @@ body {
     scanningStepBusy: false,
     lastScanClickTs: 0,
     scanIndex: 0,
-    cellMap: createPostScanCellMap(),
+    cellMap: createInitialCellMap(),
     scannedFaces: { U: true, L: true, F: true, R: true, B: true, D: true },
     isPaused: false,
     mediaStream: null,
@@ -822,7 +807,7 @@ body {
     liveColors: Array(9).fill("X"),
     liveRawRgb: Array(9).fill(null),
     rawCapturedRgb: createFreshRawNet(),
-    activeFace: "D",
+    activeFace: "U",
     clawAngleB: 0,
     clawAngleUpdatedTs: 0,
     clawCalib: { openPos: null, closedPos: null, calibrated: false },
@@ -831,7 +816,6 @@ body {
     live3dNet: null,
     live3dLabel: null,
     invertBottomLayer: false,
-    bottom3dCwTurns: 1, // +90° (вид сверху со стороны U)
     view3d: { rotX: -26, rotY: -34, dragging: false, lastX: 0, lastY: 0 },
     config: {
       invA: true, degA: 85, spdA: 85,
@@ -842,7 +826,7 @@ body {
   };
 
   try {
-    const saved = localStorage.getItem("lego_rubik_cfg_v058");
+    const saved = localStorage.getItem("lego_rubik_cfg_v059");
     if (saved) Object.assign(state.config, JSON.parse(saved));
   } catch (e) {}
 
@@ -850,7 +834,7 @@ body {
 
   function saveConfig() {
     try {
-      localStorage.setItem("lego_rubik_cfg_v058", JSON.stringify(state.config));
+      localStorage.setItem("lego_rubik_cfg_v059", JSON.stringify(state.config));
     } catch (e) {}
   }
 
@@ -886,16 +870,6 @@ body {
     if (btn) btn.disabled = !!locked;
     if (lbl) lbl.textContent = locked ? "Переворот..." : "Плэй / Шаг";
   }
-
-  window.cycle3dBottomRot = function () {
-    state.bottom3dCwTurns = (state.bottom3dCwTurns + 1) % 4;
-    const labels = ["D:0°", "D:+90°", "D:180°", "D:-90°"];
-    const btn = $("btn3dBottomRot");
-    if (btn) btn.textContent = labels[state.bottom3dCwTurns];
-    state.live3dNet = null;
-    state.live3dLabel = null;
-    renderAllCubeViews();
-  };
 
   window.toggleLayerTurnDirection = function () {
     state.invertBottomLayer = !state.invertBottomLayer;
@@ -974,9 +948,9 @@ body {
     };
     state.rawCapturedRgb = createFreshRawNet();
     state.scannedFaces = { U: true, L: true, F: true, R: true, B: true, D: true };
-    state.scanIndex = 5;
-    state.activeFace = "D";
-    state.cellMap = createPostScanCellMap();
+    state.scanIndex = 0;
+    state.activeFace = "U";
+    state.cellMap = createInitialCellMap();
     state.live3dNet = null;
     state.live3dLabel = null;
 
@@ -987,7 +961,7 @@ body {
     const rep = getValidationReport(state.cubeNet);
     setScanStatusText(
       rep.valid
-        ? "Раскладка успешно загружена из текста (54/54) и проверена!"
+        ? "Раскладка загружена в стартовом положении (U сверху, F спереди) и проверена!"
         : "Раскладка загружена, но есть замечание: " + rep.reason,
       rep.valid ? "done" : "warn"
     );
@@ -1464,13 +1438,16 @@ body {
     }
   };
 
-  async function wigglePlatform45C() {
+  // Возвращает кубик из положения после сканирования D обратно в стартовое положение (U сверху, F спереди, R справа)
+  async function returnCubeToStartPoseAfterScan() {
     if (state.emergencyStop) return;
-    const deg45 = 0.5 * state.config.calib90C * state.config.gearC;
-    await rotateMotorDegrees(PORTS.C, deg45, state.config.spdC, state.config.invC);
+    await window.flipCubeCycle();
     if (state.emergencyStop) return;
-    await sleep(150);
-    await rotateMotorDegrees(PORTS.C, -deg45, state.config.spdC, state.config.invC);
+    await sleep(140);
+    await window.flipCubeCycle();
+    if (state.emergencyStop) return;
+    await sleep(140);
+    await window.rotatePlatformC(-1);
   }
 
   window.startCamera = async function () {
@@ -1864,11 +1841,12 @@ body {
   }
 
   // ============================================================================
-  // КИНЕМАТИКА РОБОТА И ТОЧНАЯ 3D-ПРОЕКЦИЯ (F->L, R->F, B->R, L->B, D +90° СВЕРХУ)
+  // КИНЕМАТИКА РОБОТА ИЗ КАНОНИЧЕСКОГО СТАРТОВОГО ПОЛОЖЕНИЯ (U СВЕРХУ, F СПЕРЕДИ)
   // ============================================================================
 
-  function getPostScanOrientation() {
-    return { U: "D", D: "U", F: "L", B: "R", L: "B", R: "F" };
+  // После возврата кубик стоит в стартовом положении: U сверху, D снизу, F спереди, B сзади, L слева, R справа
+  function getCanonicalStartOrientation() {
+    return { U: "U", D: "D", F: "F", B: "B", L: "L", R: "R" };
   }
 
   // Толкатель (Порт A): F -> U -> B -> D -> F
@@ -1886,32 +1864,17 @@ body {
     return cur;
   }
 
-  // Точная поправка 3D-вида после сканирования:
-  // U — без изменений (уже корректна)
-  // F -> L, R -> F, B -> R, L -> B
-  // D — поворот +90° при взгляде сверху со стороны U
-  function applyPostScan3dCalibration(rawSlotsNet) {
-    return {
-      U: rawSlotsNet.U.slice(),
-      L: rawSlotsNet.F.slice(),
-      F: rawSlotsNet.R.slice(),
-      R: rawSlotsNet.B.slice(),
-      B: rawSlotsNet.L.slice(),
-      D: rotateGridCW(rawSlotsNet.D, state.bottom3dCwTurns)
-    };
-  }
-
   function projectSimCubeToRobot3d(simCube, ori) {
-    const rawSlots = {};
+    const out = {};
     for (const slot of ["U", "D", "F", "B", "R", "L"]) {
       const logicFace = ori[slot];
-      rawSlots[slot] = simCube[logicFace].slice();
+      out[slot] = simCube[logicFace].slice();
     }
-    return applyPostScan3dCalibration(rawSlots);
+    return out;
   }
 
   function buildRobotStepsFromMoves(moves, bottomSign = -1) {
-    let ori = getPostScanOrientation();
+    let ori = getCanonicalStartOrientation();
 
     function findSlot(o, targetFace) {
       for (const s of ["D", "B", "U", "F", "R", "L"]) {
@@ -1928,6 +1891,7 @@ body {
 
       let slot = findSlot(ori, targetFace);
 
+      // 1. Выводим целевую грань в слот B (тыл), откуда толкатель опрокинет её на платформу D (B -> D)
       if (slot === "R") {
         actions.push({ type: "rotateC", turns: 1 });
         descParts.push("поворот вправо +90°");
@@ -1945,6 +1909,7 @@ body {
         slot = findSlot(ori, targetFace);
       }
 
+      // 2. Опрокидываем грань на нижнюю платформу D (F -> U -> B -> D)
       if (slot === "B") {
         actions.push({ type: "flipA" });
         descParts.push("толкнуть-вернуть");
@@ -1955,6 +1920,7 @@ body {
         ori = simPushFlip(simPushFlip(ori));
       }
 
+      // 3. Зажимаем верхние 2 слоя и крутим нижний слой
       const robotBottomTurns = moveCwTurns === 2 ? 2 : moveCwTurns * bottomSign;
       const angleLabel = robotBottomTurns === 2 ? "180°" : robotBottomTurns === -1 ? "влево -90°" : "вправо +90°";
 
@@ -2009,7 +1975,7 @@ body {
     const bSign = getActiveBottomSign();
     const steps = buildRobotStepsFromMoves(moves, bSign);
     let simCube = cloneNet(canonNet);
-    let ori = getPostScanOrientation();
+    let ori = getCanonicalStartOrientation();
     const flags = { clamped: false };
     let okRun = true;
 
@@ -2038,7 +2004,7 @@ body {
 
     const bSign = getActiveBottomSign();
     let simCube = cloneNet(resolved.canonNet);
-    let ori = getPostScanOrientation();
+    let ori = getCanonicalStartOrientation();
     const flags = { clamped: false };
 
     for (let i = 0; i <= activeStepIndex && i < state.plannedSteps.length; i++) {
@@ -2128,7 +2094,7 @@ body {
       simBadge.classList.remove("hidden", "text-emerald-400", "text-rose-400");
       simBadge.classList.add(plan.ok ? "text-emerald-400" : "text-rose-400");
       simBadge.textContent = plan.ok
-        ? `✓ Симулятор механики: все ${state.plannedSteps.length} шагов проверены, 3D-модель сходится в 100%`
+        ? `✓ Симулятор механики: все ${state.plannedSteps.length} шагов проверены из стартовой позы U-F-R`
         : `✗ Ошибка симуляции: ${plan.reason}`;
     }
     logMsg(`Рассчитан план сборки: ${state.plannedSteps.length} шагов (${moves.join(" ")}) | Симулятор: ${plan.reason}`);
@@ -2146,6 +2112,7 @@ body {
     updatePlannedStepsFromCube();
   };
 
+  // После сканирования [D] следующее нажатие «Плэй / Шаг» возвращает кубик в стартовое положение (U сверху, F спереди)
   window.playScanStep = async function () {
     const now = performance.now();
     if (now - state.lastScanClickTs < 1000) return;
@@ -2216,15 +2183,23 @@ body {
           "info"
         );
       } else {
-        setScanStatusText("Все 6 сторон пройдены. Поворот площадки на 45° туда-обратно...", "info");
-        await wigglePlatform45C();
+        setScanStatusText("Возврат кубика в стартовое положение (толкнуть ×2 → поворот -90°)...", "info");
+        logMsg("Возврат кубика в стартовую позицию (U сверху, F спереди)...");
+        await returnCubeToStartPoseAfterScan();
         if (state.emergencyStop) return;
 
+        state.cellMap = createInitialCellMap();
+        state.scanIndex = 0;
+        state.activeFace = "U";
+        state.live3dNet = null;
+        state.live3dLabel = null;
+        renderAllCubeViews();
         updatePlannedStepsFromCube();
+
         const report = getValidationReport(state.cubeNet);
         const msg = report.valid
-          ? "Все 6 сторон готовы (54/54)! Переходите к разделу «4. Сборка и монитор шагов»."
-          : "Цикл переворотов завершен: " + report.reason;
+          ? "Кубик возвращён в стартовое положение [U сверху, F спереди]! Все 54/54 готовы к сборке."
+          : "Возврат выполнен, но проверьте развертку: " + report.reason;
         setScanStatusText(msg, report.valid ? "done" : "warn");
         logMsg(msg);
       }
@@ -2267,7 +2242,7 @@ body {
       );
     } else {
       setScanStatusText(
-        `Последняя грань [${targetFace}] записана (${rec}). Нажмите «Плэй / Шаг» для завершения или переходите к сборке.`,
+        `Последняя грань [${targetFace}] записана (${rec}). Нажмите «Плэй / Шаг» для возврата куба в стартовое положение.`,
         "done"
       );
     }
@@ -2280,12 +2255,12 @@ body {
     state.cubeNet = createPresetNet();
     state.rawCapturedRgb = createFreshRawNet();
     state.scannedFaces = { U: true, L: true, F: true, R: true, B: true, D: true };
-    state.scanIndex = 5;
-    state.activeFace = "D";
-    state.cellMap = createPostScanCellMap();
+    state.scanIndex = 0;
+    state.activeFace = "U";
+    state.cellMap = createInitialCellMap();
     state.live3dNet = null;
     state.live3dLabel = null;
-    setScanStatusText("Загружена стартовая сетка START_NET_V1 (54/54).", "done");
+    setScanStatusText("Загружена стартовая сетка START_NET_V1 в исходной позе (U сверху, F спереди).", "done");
     renderAllCubeViews();
     updatePlannedStepsFromCube();
     logMsg("Загружена стартовая раскладка сетки START_NET_V1 (54/54)");
@@ -2382,17 +2357,10 @@ body {
       renderCube3d(state.live3dNet, state.live3dLabel || "3D-проекция шага сборки");
     } else {
       const net3d = buildCorrect3dNet(state.cubeNet);
-      const anyScanned = Object.values(state.scannedFaces).some(Boolean);
-
-      if (!anyScanned) {
-        renderCube3d(net3d, "3D-модель: вид до сканирования (вверху U, фронт F, право R)");
-      } else {
-        const postScanView = projectSimCubeToRobot3d(net3d, getPostScanOrientation());
-        const info = report.valid
-          ? "3D-модель в роботе (вверху D, сдвиг R→F→L→B→R) — готово к сборке"
-          : "3D-модель в роботе (вверху D)";
-        renderCube3d(postScanView, info);
-      }
+      const info = report.valid
+        ? "3D-модель (стартовая поза: U сверху, F спереди, R справа) — готова к сборке"
+        : "3D-модель (стартовая поза: U сверху, F спереди, R справа)";
+      renderCube3d(net3d, info);
     }
   }
 
